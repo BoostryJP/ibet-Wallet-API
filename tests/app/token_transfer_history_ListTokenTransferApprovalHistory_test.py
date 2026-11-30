@@ -20,12 +20,17 @@ SPDX-License-Identifier: Apache-2.0
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.config import TZ
+from app.database import db_async_session
+from app.main import app
 from app.model.db import AccountTag, IDXTransferApproval, Listing
 
 UTC = timezone(timedelta(hours=0), "UTC")
@@ -80,6 +85,49 @@ class TestListTokenTransferApprovalHistory:
             "transfer_approved"
         )
         session.add(_transfer_approval)
+
+    def _assert_count_queries(
+        self,
+        client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        empty: bool,
+        filters: dict[str, Any],
+        filtered: bool,
+    ):
+        """Verify count reuse through the API while mocking only its database dependency."""
+        total = 0 if empty else 3
+        count = 0 if empty else (1 if filtered else total)
+
+        session = AsyncMock(spec=AsyncSession)
+
+        listing_result = MagicMock()
+        listing_result.first.return_value = Listing(token_address=self.token_address)
+
+        history_result = MagicMock()
+        history_result.all.return_value = list[IDXTransferApproval]()
+
+        session.scalars.side_effect = [listing_result, history_result]
+        session.scalar.side_effect = [total, count] if filtered else [total]
+
+        # A zero-sized page verifies counts independently of returned rows.
+        request_data = {**filters, "offset": 0, "limit": 0}
+
+        monkeypatch.setitem(app.dependency_overrides, db_async_session, lambda: session)
+
+        url = f"/Token/{self.token_address}/TransferApprovalHistory"
+        response = client.get(url, params=request_data)
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "meta": {"code": 200, "message": "OK"},
+            "data": {
+                "result_set": {"count": count, "total": total, "offset": 0, "limit": 0},
+                "transfer_approval_history": [],
+            },
+        }
+
+        assert session.scalar.await_count == (2 if filtered else 1)
+        assert session.scalars.await_count == 2
 
     ####################################################################
     # Normal
@@ -1052,6 +1100,42 @@ class TestListTokenTransferApprovalHistory:
         }
         data = resp.json()["data"]["transfer_approval_history"]
         assert len(data) == 0
+
+    # Normal_6_1
+    # Count queries: reuse total unless additional filters are applied.
+    @pytest.mark.parametrize("empty", [False, True])
+    @pytest.mark.parametrize(
+        ("filters", "filtered"),
+        [
+            pytest.param({}, False, id="no-filters"),
+            pytest.param({"from_address": ""}, True, id="empty-from-address"),
+            pytest.param({"to_address": from_address}, True, id="to-address"),
+            pytest.param({"value": 0}, True, id="zero-value"),
+            pytest.param({"value": 0, "value_operator": 1}, True, id="value-gte"),
+            pytest.param({"value": 0, "value_operator": 2}, True, id="value-lte"),
+            pytest.param({"value_operator": 1}, False, id="operator-without-value"),
+        ],
+    )
+    def test_normal_6_1(
+        self,
+        client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        empty: bool,
+        filters: dict[str, Any],
+        filtered: bool,
+    ):
+        self._assert_count_queries(client, monkeypatch, empty, filters, filtered)
+
+    # Normal_6_2
+    # Count queries: the account tag is included in total.
+    @pytest.mark.parametrize("filtered", [False, True])
+    def test_normal_6_2(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, filtered: bool
+    ):
+        filters: dict[str, Any] = {"account_tag": "test"}
+        if filtered:
+            filters["value"] = 0
+        self._assert_count_queries(client, monkeypatch, False, filters, filtered)
 
     ####################################################################
     # Error

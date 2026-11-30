@@ -19,11 +19,15 @@ SPDX-License-Identifier: Apache-2.0
 
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from app.database import db_async_session
+from app.main import app
 from app.model.db import IDXTransfer, IDXTransferSourceEventType, Listing
 
 
@@ -74,6 +78,82 @@ class TestSearchTokenTransferHistory:
         if created is not None:
             _transfer.created = created
         session.add(_transfer)
+
+    def _assert_count_queries(
+        self,
+        client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        empty: bool,
+        filters: dict[str, Any],
+        filtered: bool,
+    ):
+        """Verify count reuse through the API while mocking only its database dependency."""
+        total = 0 if empty else 1
+        count = 0 if filtered else total
+
+        session = AsyncMock(spec=AsyncSession)
+
+        listing_result = MagicMock()
+        listing_result.first.return_value = Listing(token_address=self.token_address)
+
+        history_result = MagicMock()
+        transfers: list[IDXTransfer] = (
+            []
+            if count == 0
+            else [
+                IDXTransfer(
+                    transaction_hash="0x" + "3" * 64,
+                    token_address=self.token_address,
+                    from_address=self.from_address,
+                    to_address="0x" + "4" * 40,
+                    value=10,
+                    source_event=IDXTransferSourceEventType.TRANSFER,
+                    data=None,
+                    message=None,
+                    created=datetime(2026, 11, 30),
+                )
+            ]
+        )
+        history_result.all.return_value = transfers
+
+        session.scalars.side_effect = [listing_result, history_result]
+        session.scalar.side_effect = [total, count] if filtered else [total]
+
+        monkeypatch.setitem(app.dependency_overrides, db_async_session, lambda: session)
+
+        url = f"/Token/{self.token_address}/TransferHistory"
+        response = client.post(url + "/Search", json=filters)
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "meta": {"code": 200, "message": "OK"},
+            "data": {
+                "result_set": {
+                    "count": count,
+                    "total": total,
+                    "offset": filters.get("offset"),
+                    "limit": filters.get("limit"),
+                },
+                "transfer_history": []
+                if count == 0
+                else [
+                    {
+                        "transaction_hash": "0x" + "3" * 64,
+                        "token_address": self.token_address,
+                        "from_address": self.from_address,
+                        "to_address": "0x" + "4" * 40,
+                        "value": 10,
+                        "source_event": "Transfer",
+                        "data": None,
+                        "message": None,
+                        "created": "2026/11/30 09:00:00",
+                    }
+                ],
+            },
+        }
+
+        assert session.scalar.await_count == (2 if filtered else 1)
+        assert session.scalars.await_count == 2
 
     ####################################################################
     # Normal
@@ -1875,6 +1955,66 @@ class TestSearchTokenTransferHistory:
         assert data[0]["source_event"] == IDXTransferSourceEventType.TRANSFER.value
         assert data[0]["data"] is None
         assert data[0]["message"] is None
+
+    # Normal_6_1
+    # Count queries: reuse total unless additional filters are applied.
+    @pytest.mark.parametrize("empty", [False, True])
+    @pytest.mark.parametrize(
+        ("filters", "filtered"),
+        [
+            pytest.param({}, False, id="no-filters"),
+            pytest.param({"source_event": "Transfer"}, True, id="source-event"),
+            pytest.param({"data": ""}, True, id="empty-data"),
+            pytest.param({"transaction_hash": ""}, True, id="transaction-hash"),
+            pytest.param({"from_address": from_address}, True, id="from-address"),
+            pytest.param({"to_address": from_address}, True, id="to-address"),
+            pytest.param(
+                {"created_from": "2026-11-30T00:00:00Z"}, True, id="created-from"
+            ),
+            pytest.param({"created_to": "2026-11-30T00:00:00Z"}, True, id="created-to"),
+            pytest.param({"value": 0}, True, id="zero-value"),
+            pytest.param({"value": 0, "value_operator": 1}, True, id="value-gte"),
+            pytest.param({"value": 0, "value_operator": 2}, True, id="value-lte"),
+            pytest.param({"value_operator": 1}, False, id="operator-without-value"),
+            pytest.param({"offset": 0, "limit": 10}, False, id="pagination"),
+        ],
+    )
+    def test_normal_6_1(
+        self,
+        client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        empty: bool,
+        filters: dict[str, Any],
+        filtered: bool,
+    ):
+        self._assert_count_queries(client, monkeypatch, empty, filters, filtered)
+
+    # Normal_6_2
+    # Count queries: the account address list is included in total.
+    @pytest.mark.parametrize("filtered", [False, True])
+    def test_normal_6_2(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, filtered: bool
+    ):
+        filters: dict[str, Any] = {
+            "account_address_list": [self.from_address],
+            "sort_item": "created",
+        }
+        if filtered:
+            filters["value"] = 0
+        self._assert_count_queries(client, monkeypatch, False, filters, filtered)
+
+    # Normal_6_3
+    # Count queries: reuse total when the value comparison is disabled.
+    @pytest.mark.parametrize(
+        "filters", [{"value": 0, "value_operator": None}, {"value": None}]
+    )
+    def test_normal_6_3(
+        self,
+        client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        filters: dict[str, Any],
+    ):
+        self._assert_count_queries(client, monkeypatch, False, filters, False)
 
     ####################################################################
     # Error
