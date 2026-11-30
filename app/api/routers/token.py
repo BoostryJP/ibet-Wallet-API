@@ -1005,6 +1005,7 @@ async def list_all_transfer_histories(
             )
         )
 
+    total_stmt = stmt
     total = await async_session.scalar(
         stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
     )
@@ -1041,9 +1042,15 @@ async def list_all_transfer_histories(
             case ValueOperator.LTE:
                 stmt = stmt.where(IDXTransfer.value <= request_query.value)
 
-    count = await async_session.scalar(
-        stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
-    )
+    # SQLAlchemy filters return a new statement; reuse the total if none were added.
+    if stmt is total_stmt:
+        count = total
+    else:
+        count = await async_session.scalar(
+            stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(
+                None
+            )
+        )
 
     # Sort
     stmt = stmt.order_by(IDXTransfer.id)
@@ -1203,6 +1210,7 @@ async def list_token_transfer_histories(
             )
         )
 
+    total_stmt = stmt
     total = await async_session.scalar(
         stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
     )
@@ -1234,9 +1242,15 @@ async def list_token_transfer_histories(
             case ValueOperator.LTE:
                 stmt = stmt.where(IDXTransfer.value <= request_query.value)
 
-    count = await async_session.scalar(
-        stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
-    )
+    # SQLAlchemy filters return a new statement; reuse the total if none were added.
+    if stmt is total_stmt:
+        count = total
+    else:
+        count = await async_session.scalar(
+            stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(
+                None
+            )
+        )
 
     # Sort
     stmt = stmt.order_by(IDXTransfer.id)
@@ -1395,6 +1409,7 @@ async def search_transfer_histories(
                 IDXTransfer.to_address.in_(data.account_address_list),
             )
         )
+    total_stmt = stmt
     total = await async_session.scalar(
         stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
     )
@@ -1426,9 +1441,15 @@ async def search_transfer_histories(
             case ValueOperator.LTE:
                 stmt = stmt.where(IDXTransfer.value <= data.value)
 
-    count = await async_session.scalar(
-        stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(None)
-    )
+    # SQLAlchemy filters return a new statement; reuse the total if none were added.
+    if stmt is total_stmt:
+        count = total
+    else:
+        count = await async_session.scalar(
+            stmt.with_only_columns(func.count(), maintain_column_froms=True).order_by(
+                None
+            )
+        )
 
     sort_item = data.sort_item
     sort_order = data.sort_order
@@ -1646,6 +1667,7 @@ async def list_all_transfer_approval_histories(
                 to_address_tag.account_tag == request_query.account_tag,
             )
         )
+    total_stmt = stmt
     total = await async_session.scalar(
         stmt.with_only_columns(func.count()).order_by(None)
     )
@@ -1669,9 +1691,13 @@ async def list_all_transfer_approval_histories(
             case ValueOperator.LTE:
                 stmt = stmt.where(IDXTransferApproval.value <= request_query.value)
 
-    count = await async_session.scalar(
-        stmt.with_only_columns(func.count()).order_by(None)
-    )
+    # SQLAlchemy filters return a new statement; reuse the total if none were added.
+    if stmt is total_stmt:
+        count = total
+    else:
+        count = await async_session.scalar(
+            stmt.with_only_columns(func.count()).order_by(None)
+        )
 
     # Pagination
     if request_query.offset is not None:
@@ -1805,6 +1831,7 @@ async def search_transfer_approval_histories(
                 IDXTransferApproval.to_address.in_(data.account_address_list),
             )
         )
+    total_stmt = stmt
     total = await async_session.scalar(
         stmt.with_only_columns(func.count()).order_by(None)
     )
@@ -1866,9 +1893,13 @@ async def search_transfer_approval_histories(
             case ValueOperator.LTE:
                 stmt = stmt.where(IDXTransferApproval.value <= data.value)
 
-    count = await async_session.scalar(
-        stmt.with_only_columns(func.count()).order_by(None)
-    )
+    # SQLAlchemy filters return a new statement; reuse the total if none were added.
+    if stmt is total_stmt:
+        count = total
+    else:
+        count = await async_session.scalar(
+            stmt.with_only_columns(func.count()).order_by(None)
+        )
 
     sort_item = data.sort_item
     sort_order = data.sort_order
