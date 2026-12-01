@@ -1,4 +1,4 @@
-FROM ghcr.io/foundry-rs/foundry:latest@sha256:6fec6dc8249fb0231144b159e4ee1d86e486e3dc8eccb09a25e5e16ce494236b
+FROM ghcr.io/foundry-rs/foundry:latest@sha256:477ed6a2574fcec250633915433201994a92dc7476697cda02adf684d9b42092
 
 WORKDIR /app/ibet-Wallet-API
 
