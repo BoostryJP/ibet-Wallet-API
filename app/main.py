@@ -125,14 +125,6 @@ Invalid path, query, or body parameters return HTTP 400 with `meta.code=88`
 and validation details in `meta.description`, rather than HTTP 422.
 Application errors use `meta.code`, `meta.message`, and an optional
 `meta.description`; error codes must be interpreted together with the HTTP status.
-
-Balances, histories, token attributes, and consortium information may lag behind
-recent changes. A successful transaction receipt does not guarantee that those
-changes are already visible in every query response. Endpoints with `enable_index`
-explain how that parameter affects the freshness of returned balances.
-
-Use `GET /Admin/Tokens/Type` to check which token types are available. Token
-registration requirements and the inclusion of private listings vary by endpoint.
 """,
     terms_of_service="",
     version="26.12.0",
