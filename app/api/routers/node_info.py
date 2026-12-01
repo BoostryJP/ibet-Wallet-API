@@ -44,9 +44,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/NodeInfo", tags=["node_info"])
 
 
-# ------------------------------
-# ノード情報
-# ------------------------------
+# GET: /NodeInfo
 @router.get(
     "",
     summary="Blockchain node information",
@@ -54,8 +52,12 @@ router = APIRouter(prefix="/NodeInfo", tags=["node_info"])
     response_model=GenericSuccessResponse[GetNodeInfoResponse],
 )
 async def get_node_info():
-    """
-    Returns node information.
+    """Retrieve addresses and ABIs for shared contracts used by this service.
+
+    Use the returned address and ABI pairs to prepare contract calls or signed transactions.
+    This includes PersonalInfo, escrow, security-token escrow, DVP, and E2EMessaging contracts.
+    A null address means that contract is not configured for this service, even if an ABI is returned.
+    A successful response does not confirm that the contracts are deployed or that the blockchain is reachable.
     """
     personal_info_json = json.load(open("app/contracts/json/PersonalInfo.json", "r"))
     ibet_escrow_json = json.load(open("app/contracts/json/IbetEscrow.json", "r"))
@@ -98,9 +100,7 @@ async def get_node_info():
     return json_response({**SuccessResponse.default(), "data": nodeInfo})
 
 
-# ------------------------------
-# ブロック同期情報
-# ------------------------------
+# GET: /NodeInfo/BlockSyncStatus
 @router.get(
     "/BlockSyncStatus",
     summary="Block synchronization status of the connected blockchain node",
@@ -109,8 +109,13 @@ async def get_node_info():
     responses=get_routers_responses(ServiceUnavailable),
 )
 async def get_block_sync_status(async_session: DBAsyncSession):
-    """
-    Returns block sync status of node.
+    """Check blockchain synchronization status and the latest available block number.
+
+    `is_synced=false` with `latest_block_number=null` means no synchronized node is available to the service. This result is returned with HTTP 200.
+    When `is_synced=true`, `latest_block_number` identifies the latest block reported by the service.
+
+    Errors:
+    - 503 `ServiceUnavailable` (code 503): the node did not provide its block number before a read timeout.
     """
     # Get block sync status
     node: Node | None = (

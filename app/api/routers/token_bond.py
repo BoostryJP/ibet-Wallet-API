@@ -59,6 +59,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/Token/StraightBond", tags=["token_info"])
 
 
+# GET: /Token/StraightBond
 @router.get(
     "",
     summary="Token detail list of StraightBond tokens",
@@ -71,8 +72,14 @@ async def list_all_straight_bond_tokens(
     req: Request,
     request_query: Annotated[ListAllStraightBondTokensQuery, Query()],
 ):
-    """
-    [StraightBond]Returns a detail list of tokens.
+    """List straight bond token details for public tokens registered with this service.
+
+    Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+    `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters (after any `address_list` restriction).
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
+    - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
     """
     if config.BOND_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)
@@ -187,6 +194,7 @@ async def list_all_straight_bond_tokens(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# GET: /Token/StraightBond/Addresses
 @router.get(
     "/Addresses",
     summary="List of StraightBond token address",
@@ -199,8 +207,14 @@ async def list_all_straight_bond_token_addresses(
     req: Request,
     request_query: Annotated[StraightBondTokensQuery, Query()],
 ):
-    """
-    [StraightBond]Returns a list of token addresses.
+    """List straight bond token addresses for public tokens registered with this service.
+
+    Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+    `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
+    - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
     """
     if config.BOND_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)
@@ -309,6 +323,7 @@ async def list_all_straight_bond_token_addresses(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# GET: /Token/StraightBond/{token_address}
 @router.get(
     "/{token_address}",
     summary="StraightBond token details",
@@ -323,8 +338,15 @@ async def retrieve_straight_bond_token(
     req: Request,
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
 ):
-    """
-    [StraightBond]Returns the details of the token.
+    """Retrieve straight bond token attributes for a token registered with this service.
+
+    Private listings are also eligible. The address must identify the expected token type in the configured TokenList contract.
+    Returned attributes may lag behind recent on-chain changes.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the token address is invalid.
+    - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service, has a different token type, or its details cannot be retrieved.
     """
     if config.BOND_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)

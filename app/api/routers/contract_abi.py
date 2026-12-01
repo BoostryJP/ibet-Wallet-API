@@ -38,9 +38,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/ABI", tags=["abi"])
 
 
-# ------------------------------
-# 普通社債ABI参照
-# ------------------------------
+# GET: /ABI/StraightBond
 @router.get(
     "/StraightBond",
     summary="StraightBond ABI",
@@ -49,8 +47,12 @@ router = APIRouter(prefix="/ABI", tags=["abi"])
     responses=get_routers_responses(NotSupportedError),
 )
 async def get_straight_bond_abi(req: Request):
-    """
-    Returns ABI of IbetStraightBond.
+    """Return the ABI for `IbetStraightBond` bundled with this service.
+
+    Clients can use the ABI to encode calls and signed transactions for this token type.
+
+    Errors:
+    - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
     """
     if config.BOND_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)
@@ -67,9 +69,7 @@ async def get_straight_bond_abi(req: Request):
     return json_response({**SuccessResponse.default(), "data": abi})
 
 
-# ------------------------------
-# 株式ABI参照
-# ------------------------------
+# GET: /ABI/Share
 @router.get(
     "/Share",
     summary="Share ABI",
@@ -78,8 +78,12 @@ async def get_straight_bond_abi(req: Request):
     responses=get_routers_responses(NotSupportedError),
 )
 async def get_share_abi(req: Request):
-    """
-    Returns ABI of IbetShare.
+    """Return the ABI for `IbetShare` bundled with this service.
+
+    Clients can use the ABI to encode calls and signed transactions for this token type.
+
+    Errors:
+    - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
     """
     if config.SHARE_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)
@@ -94,9 +98,7 @@ async def get_share_abi(req: Request):
     return json_response({**SuccessResponse.default(), "data": abi})
 
 
-# ------------------------------
-# 会員権ABI参照
-# ------------------------------
+# GET: /ABI/Membership
 @router.get(
     "/Membership",
     summary="Membership ABI",
@@ -105,8 +107,12 @@ async def get_share_abi(req: Request):
     responses=get_routers_responses(NotSupportedError),
 )
 async def get_membership_abi(req: Request):
-    """
-    Returns ABI of IbetMembership.
+    """Return the ABI for `IbetMembership` bundled with this service.
+
+    Clients can use the ABI to encode calls and signed transactions for this token type.
+
+    Errors:
+    - 404 `NotSupportedError` (code 10): membership token support is disabled for this service.
     """
     if config.MEMBERSHIP_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)
@@ -123,9 +129,7 @@ async def get_membership_abi(req: Request):
     return json_response({**SuccessResponse.default(), "data": abi})
 
 
-# ------------------------------
-# クーポンABI参照
-# ------------------------------
+# GET: /ABI/Coupon
 @router.get(
     "/Coupon",
     summary="Coupon ABI",
@@ -134,8 +138,12 @@ async def get_membership_abi(req: Request):
     responses=get_routers_responses(NotSupportedError),
 )
 async def get_coupon_abi(req: Request):
-    """
-    Returns ABI of IbetCoupon.
+    """Return the ABI for `IbetCoupon` bundled with this service.
+
+    Clients can use the ABI to encode calls and signed transactions for this token type.
+
+    Errors:
+    - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
     """
     if config.COUPON_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)

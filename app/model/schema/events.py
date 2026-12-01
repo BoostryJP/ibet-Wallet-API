@@ -49,11 +49,8 @@ class E2EMessagingEventsQuery(BaseModel):
     event: Optional[E2EMessagingEventType] = Field(None, description="events to get")
     argument_filters: Optional[str] = Field(
         None,
-        description="filter argument. serialize obj to a JSON formatted str required."
-        "eg."
-        "```"
-        '{"sender": "0x0000000000000000000000000000000000000000"}'
-        "```",
+        description="Event argument filters as a JSON-encoded object.",
+        examples=['{"sender":"0x0000000000000000000000000000000000000000"}'],
     )
 
     @model_validator(mode="after")
@@ -83,14 +80,10 @@ class IbetEscrowEventsQuery(BaseModel):
     event: Optional[IbetEscrowEventType] = Field(None, description="events to get")
     argument_filters: Optional[str] = Field(
         None,
-        description="filter argument. serialize obj to a JSON formatted str required."
-        "eg."
-        "```"
-        "{"
-        '    "escrowId": 0'
-        '    "token": "0x0000000000000000000000000000000000000000"'
-        "}"
-        "```",
+        description="Event argument filters as a JSON-encoded object.",
+        examples=[
+            '{"escrowId":0,"token":"0x0000000000000000000000000000000000000000"}'
+        ],
     )
 
     @model_validator(mode="after")
@@ -121,14 +114,10 @@ class IbetSecurityTokenEscrowEventsQuery(BaseModel):
     )
     argument_filters: Optional[str] = Field(
         None,
-        description="filter argument. serialize obj to a JSON formatted str required."
-        "eg."
-        "```"
-        "{"
-        '    "escrowId": 0'
-        '    "token": "0x0000000000000000000000000000000000000000"'
-        "}"
-        "```",
+        description="Event argument filters as a JSON-encoded object.",
+        examples=[
+            '{"escrowId":0,"token":"0x0000000000000000000000000000000000000000"}'
+        ],
     )
 
     @model_validator(mode="after")
@@ -162,14 +151,10 @@ class IbetSecurityTokenDVPEventsQuery(BaseModel):
     )
     argument_filters: Optional[str] = Field(
         None,
-        description="filter argument. serialize obj to a JSON formatted str required."
-        "eg."
-        "```"
-        "{"
-        '    "deliveryId": 0'
-        '    "token": "0x0000000000000000000000000000000000000000"'
-        "}"
-        "```",
+        description="Event argument filters as a JSON-encoded object.",
+        examples=[
+            '{"deliveryId":0,"token":"0x0000000000000000000000000000000000000000"}'
+        ],
     )
 
     @model_validator(mode="after")
@@ -212,14 +197,10 @@ class IbetSecurityTokenInterfaceEventsQuery(BaseModel):
     )
     argument_filters: Optional[str] = Field(
         None,
-        description="filter argument. serialize obj to a JSON formatted str required."
-        "eg."
-        "```"
-        "{"
-        '    "from": "0x0000000000000000000000000000000000000000"'
-        '    "to": "0x0000000000000000000000000000000000000000"'
-        "}"
-        "```",
+        description="Event argument filters as a JSON-encoded object.",
+        examples=[
+            '{"from":"0x0000000000000000000000000000000000000000","to":"0x0000000000000000000000000000000000000000"}'
+        ],
     )
 
     @model_validator(mode="after")

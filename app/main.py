@@ -115,7 +115,25 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
 
 app = FastAPI(
     title="ibet Wallet API",
-    description="RPC services that provides utility tools for building a wallet system on ibet network",
+    description="""Utility APIs for building a wallet system on the ibet network.
+
+Unless otherwise stated, successful responses contain `meta` and `data`. For transaction submission and
+asynchronous requests, HTTP 200 confirms request processing; check the returned
+transaction or job status to determine the final outcome.
+
+Invalid path, query, or body parameters return HTTP 400 with `meta.code=88`
+and validation details in `meta.description`, rather than HTTP 422.
+Application errors use `meta.code`, `meta.message`, and an optional
+`meta.description`; error codes must be interpreted together with the HTTP status.
+
+Balances, histories, token attributes, and consortium information may lag behind
+recent changes. A successful transaction receipt does not guarantee that those
+changes are already visible in every query response. Endpoints with `enable_index`
+explain how that parameter affects the freshness of returned balances.
+
+Use `GET /Admin/Tokens/Type` to check which token types are available. Token
+registration requirements and the inclusion of private listings vary by endpoint.
+""",
     terms_of_service="",
     version="26.12.0",
     contact={"email": "dev@boostry.co.jp"},
@@ -137,8 +155,14 @@ libc = ctypes.CDLL(find_library("c"))
 ###############################################################
 
 
+# GET: /
 @app.get("/", tags=["root"])
 def root() -> dict[str, str]:
+    """Return the configured service name.
+
+    This endpoint returns a plain `server` object and does not check database or
+    blockchain availability.
+    """
     libc.malloc_trim(0)
     return {"server": BRAND_NAME}
 

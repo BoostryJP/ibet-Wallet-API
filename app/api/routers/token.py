@@ -93,6 +93,7 @@ async_web3 = AsyncWeb3Wrapper()
 router = APIRouter(prefix="", tags=["token_info"])
 
 
+# GET: /Token/{token_address}/Status
 @router.get(
     "/Token/{token_address}/Status",
     summary="Token Status",
@@ -105,8 +106,15 @@ router = APIRouter(prefix="", tags=["token_info"])
 async def get_token_status(
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
 ):
-    """
-    Returns status of given token.
+    """Retrieve a token's current name, issuer, status, and transferability from contracts.
+
+    The token must be registered in TokenList.
+    Tokens do not need to be registered with this wallet service. `status=false` indicates a suspended token; `transferable` indicates whether transfers are enabled.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the token address is invalid.
+    - 404 `DataNotExistsError` (code 30): the token or its attributes cannot be resolved.
+    - 503 `ServiceUnavailable` (code 503): contract access is temporarily unavailable.
     """
     try:
         # TokenList-Contractへの接続
@@ -180,6 +188,7 @@ async def get_token_status(
     return json_response({**SuccessResponse.default(), "data": response_json})
 
 
+# GET: /Token/{token_address}/Holders
 @router.get(
     "/Token/{token_address}/Holders",
     summary="Token holders",
@@ -192,8 +201,16 @@ async def get_token_holders(
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
     request_query: Annotated[ListAllTokenHoldersQuery, Query()],
 ):
-    """
-    Returns a list of token holders for a given token.
+    """List holders of a token registered with this service, including private listings.
+
+    A holder must have a positive balance, pending transfer, exchange balance, exchange commitment, or locked quantity.
+    `locked` sums locks per account. Numeric filters apply only when both the value and its operator are supplied.
+    Results are ordered by the time each holder position was created, newest first.
+    `result_set.total` counts holders after the account-tag restriction; `count` applies the remaining filters, before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     # Check if it is a valid token
     listed_token = (
@@ -442,6 +459,7 @@ async def get_token_holders(
     return json_response({**SuccessResponse.default(), "data": resp_body})
 
 
+# POST: /Token/{token_address}/Holders/Search
 @router.post(
     "/Token/{token_address}/Holders/Search",
     summary="Search Token holders",
@@ -454,8 +472,17 @@ async def search_token_holders(
     data: SearchTokenHoldersRequest,
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
 ):
-    """
-    Returns a list of token holders for a given token using detailed search query.
+    """Search holders of a token registered with this service using a request body.
+
+    Private listings are also eligible. Only holders with a positive balance component or lock are considered.
+    `account_address_list` restricts accounts; an empty list imposes no account restriction.
+    Numeric filters require both a value and an operator. The `locked` filter compares each individual lock quantity, not the account total; the returned `locked` amount sums only matching locks.
+    Selecting `account_address_list` as the sort item follows the supplied address order; with an empty list it falls back to creation time.
+    `result_set.total` counts holders after the account-list restriction; `count` applies the remaining filters, before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     # Check if the token exists in the list
     listed_token = (
@@ -676,6 +703,7 @@ async def search_token_holders(
     return json_response({**SuccessResponse.default(), "data": resp_body})
 
 
+# GET: /Token/{token_address}/Holders/Count
 @router.get(
     "/Token/{token_address}/Holders/Count",
     summary="Token holders count",
@@ -688,8 +716,14 @@ async def get_token_holders_count(
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
     request_query: Annotated[RetrieveTokenHoldersCountQuery, Query()],
 ):
-    """
-    Returns count of token holders for a given token.
+    """Count holders of a token registered with this service, including private listings.
+
+    A holder must have a positive balance, pending transfer, exchange balance, exchange commitment, or locked quantity.
+    Optional account-tag and issuer-exclusion filters apply. The result counts accounts, not token quantities.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     # Check if it is a valid token
     listed_token = (
@@ -774,6 +808,7 @@ async def get_token_holders_count(
     return json_response({**SuccessResponse.default(), "data": resp_body})
 
 
+# POST: /Token/{token_address}/Holders/Collection
 @router.post(
     "/Token/{token_address}/Holders/Collection",
     summary="Execute Batch Getting Token Holders At Specific BlockNumber",
@@ -786,8 +821,16 @@ async def create_token_holders_collection(
     data: CreateTokenHoldersCollectionRequest,
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
 ):
-    """
-    Enqueues task of collecting token holders for a given block number.
+    """Request asynchronous collection of token holders at a historical block.
+
+    The token must be registered with this service, including private listings. `block_number` must be between 1 and the node's current block number, inclusive, and `list_id` must be a previously unused UUID v4.
+    A new request returns `status="pending"`, which means the holder list is not yet ready.
+    If a non-failed collection already exists for the token and block, its `list_id` and status are returned instead. Always use the returned ID for subsequent retrieval.
+    Poll the collection retrieval endpoint until `status="done"`; `failed` indicates collection failure.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid, the block is outside the allowed range, or `list_id` has already been used.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     list_id = str(data.list_id)
     block_number = data.block_number
@@ -882,6 +925,7 @@ async def create_token_holders_collection(
         )
 
 
+# GET: /Token/{token_address}/Holders/Collection/{list_id}
 @router.get(
     "/Token/{token_address}/Holders/Collection/{list_id}",
     summary="Token Holder At Specific BlockNumber",
@@ -898,8 +942,14 @@ async def get_token_holders_collection(
         examples=["cfd83622-34dc-4efe-a68b-2cc275d3d824"],
     ),
 ):
-    """
-    Returns a list of token holders at specific block number.
+    """Retrieve the status and holders of a historical collection.
+
+    `status` is `pending`, `done`, or `failed`. Treat the holder list as complete only when the status is `done`.
+    Holders are ordered by account address ascending.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid or `list_id` belongs to another token.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service or the collection ID does not exist.
     """
     # 取扱トークンチェック
     # NOTE:非公開トークンも取扱対象とする
@@ -972,6 +1022,7 @@ async def get_token_holders_collection(
     )
 
 
+# GET: /Token/TransferHistory
 @router.get(
     "/Token/TransferHistory",
     summary="List all transfer history",
@@ -983,8 +1034,14 @@ async def list_all_transfer_histories(
     async_session: DBAsyncSession,
     request_query: Annotated[ListAllTransferHistoryQuery, Query()],
 ):
-    """
-    Returns a list of transfer histories.
+    """List transfer history across tokens.
+
+    `account_tag` matches either sender or recipient. Address, event, transaction, timestamp, and quantity filters can further restrict results.
+    Numeric filtering requires both `value` and `value_operator`. Results are ordered by history ID ascending.
+    `result_set.total` counts records after the tag restriction; `count` applies the remaining filters, before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
     """
 
     # Base query
@@ -1159,6 +1216,7 @@ async def list_all_transfer_histories(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# GET: /Token/{token_address}/TransferHistory
 @router.get(
     "/Token/{token_address}/TransferHistory",
     summary="List token transfer history",
@@ -1171,8 +1229,15 @@ async def list_token_transfer_histories(
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
     request_query: Annotated[ListTokenTransferHistoryQuery, Query()],
 ):
-    """
-    Returns a list of transfer histories for a given token.
+    """List transfer history for a token registered with this service, including private listings.
+
+    `account_tag` matches either sender or recipient. Numeric filtering requires both `value` and `value_operator`.
+    Results are ordered by history ID ascending.
+    `result_set.total` counts token records after the tag restriction; `count` applies the remaining filters, before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     # Check if it is a valid token
     listed_token = (
@@ -1362,6 +1427,7 @@ async def list_token_transfer_histories(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# POST: /Token/{token_address}/TransferHistory/Search
 @router.post(
     "/Token/{token_address}/TransferHistory/Search",
     summary="Search Token Transfer History",
@@ -1374,8 +1440,16 @@ async def search_transfer_histories(
     data: SearchTransferHistoryRequest,
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
 ):
-    """
-    Returns a list of transfer histories for a given token using detailed search query.
+    """Search transfer history for a token registered with this service using a request body.
+
+    Private listings are also eligible. A nonempty `account_address_list` matches either sender or recipient.
+    Numeric filtering requires both `value` and `value_operator`; datetime bounds are inclusive.
+    Address-list sort modes use the supplied address order, falling back to history ID when the list is empty.
+    `result_set.total` counts token records after the account-list restriction; `count` applies the remaining filters, before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     # 取扱トークンチェック
     listed_token = (
@@ -1598,6 +1672,7 @@ async def search_transfer_histories(
     return json_response({**SuccessResponse.default(), "data": resp_body})
 
 
+# GET: /Token/{token_address}/TransferApprovalHistory
 @router.get(
     "/Token/{token_address}/TransferApprovalHistory",
     summary="Token Transfer Approval History",
@@ -1610,8 +1685,15 @@ async def list_all_transfer_approval_histories(
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
     request_query: Annotated[ListAllTransferApprovalHistoryQuery, Query()],
 ):
-    """
-    Returns a list of transfer approval histories for a given token.
+    """List transfer-approval history for a token registered with this service, including private listings.
+
+    `account_tag` matches either sender or recipient; `from_address` and `to_address` use partial matching.
+    Numeric filtering requires both `value` and `value_operator`. Results are ordered by exchange address and application ID ascending.
+    `result_set.total` counts token records after the tag restriction; `count` applies the remaining filters, before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     # Check if it is a valid token
     _listed_token = (
@@ -1766,6 +1848,7 @@ async def list_all_transfer_approval_histories(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# POST: /Token/{token_address}/TransferApprovalHistory/Search
 @router.post(
     "/Token/{token_address}/TransferApprovalHistory/Search",
     summary="Search Token Transfer Approval History",
@@ -1778,8 +1861,16 @@ async def search_transfer_approval_histories(
     data: SearchTransferApprovalHistoryRequest,
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
 ):
-    """
-    Returns a list of transfer approval histories for a given token using detailed search query.
+    """Search transfer-approval history for a token registered with this service using a request body.
+
+    Private listings are also eligible. A nonempty `account_address_list` matches either sender or recipient.
+    Application and approval datetime bounds are inclusive; equivalent timestamps with different UTC offsets select the same time range. Numeric filtering requires both `value` and `value_operator`.
+    `result_set.total` counts token records after the account-list restriction; `count` applies the remaining filters, before pagination.
+    Results are primarily ordered by exchange address and application ID ascending; `sort_item` and `sort_order` apply only within ties.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     # Check that it is a listed token
     _listed_token = (

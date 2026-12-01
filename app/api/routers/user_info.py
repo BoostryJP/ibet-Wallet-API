@@ -45,6 +45,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/User", tags=["user_info"])
 
 
+# POST: /User/Tag
 @router.post(
     "/Tag",
     summary="Tagging account address",
@@ -55,8 +56,12 @@ router = APIRouter(prefix="/User", tags=["user_info"])
 async def tagging_account_address(
     async_session: DBAsyncSession, data: TaggingAccountAddressRequest
 ):
-    """
-    Tag any account address
+    """Create or replace the tag associated with an account address.
+
+    The tag can be used by holder and history search APIs. Updating a tag does not change on-chain account data.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
     """
     account_tag = AccountTag()
     account_tag.account_address = data.account_address
@@ -71,6 +76,7 @@ async def tagging_account_address(
     return json_response(SuccessResponse.default())
 
 
+# GET: /User/PersonalInfo
 @router.get(
     "/PersonalInfo",
     summary="Retrieve registration status for PersonalInfo contract",
@@ -83,8 +89,14 @@ async def tagging_account_address(
 async def get_personal_info_registration_status(
     query: Annotated[RetrievePersonalInfoQuery, Query()],
 ):
-    """
-    Returns personal information about given address.
+    """Check personal-information registration for an account and issuer pair.
+
+    Use `personal_info_address` when supplied, otherwise the configured PersonalInfo contract.
+    Only registration status and addresses are returned; personal-information contents are not returned.
+    An unregistered pair returns `registered=false` with HTTP 200.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid or neither a request nor configured PersonalInfo contract address is available.
     """
     # Get PersonalInfo contract
     if query.personal_info_address is not None:

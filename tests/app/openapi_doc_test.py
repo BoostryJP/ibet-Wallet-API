@@ -17,8 +17,12 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
+import json
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from ruamel.yaml import YAML
 
 
 class TestOpenAPIDoc:
@@ -30,10 +34,63 @@ class TestOpenAPIDoc:
     ###########################################################################
 
     # <Normal_1>
-    def test_normal_1(self, client: TestClient, session: Session):
+    def test_normal_1(self, client: TestClient):
         apiurl = self.apiurl_base
         resp = client.get(apiurl)
 
         assert resp.status_code == 200
         assert resp.json()["openapi"] == "3.1.0"
         assert resp.json()["info"]["title"] == "ibet Wallet API"
+
+    @pytest.mark.parametrize(
+        "token_type", ["StraightBond", "Share", "Membership", "Coupon"]
+    )
+    def test_normal_token_details_error_responses(
+        self, client: TestClient, token_type: str
+    ):
+        # Disabled types and missing tokens share HTTP 404 but have different payloads.
+        schema = client.get(self.apiurl_base).json()
+        operation = schema["paths"][f"/Token/{token_type}/{{token_address}}"]["get"]
+        response_schema = operation["responses"]["404"]["content"]["application/json"][
+            "schema"
+        ]
+        assert response_schema["anyOf"] == [
+            {"$ref": "#/components/schemas/DataNotExistsErrorResponse"},
+            {"$ref": "#/components/schemas/NotSupportedErrorResponse"},
+        ]
+
+    def test_normal_validation_error_responses(self, client: TestClient):
+        # The API's validation handlers return 400, not FastAPI's default 422.
+        schema = client.get(self.apiurl_base).json()
+        for path in schema["paths"].values():
+            for operation in path.values():
+                assert "422" not in operation["responses"]
+                assert operation["description"]
+                if "parameters" in operation or "requestBody" in operation:
+                    assert "400" in operation["responses"]
+
+    def test_normal_generated_document(self, client: TestClient):
+        # Keep the published YAML aligned with the live OpenAPI endpoint.
+        document = Path(__file__).resolve().parents[2] / "docs/ibet_wallet_api.yaml"
+        with document.open(encoding="utf-8") as source:
+            generated_schema = YAML(typ="safe").load(source)
+        assert generated_schema == client.get(self.apiurl_base).json()
+
+    def test_normal_event_filter_examples(self, client: TestClient):
+        # Examples must be usable JSON strings when copied into a query parameter.
+        schema = client.get(self.apiurl_base).json()
+        event_operations = [
+            path["get"]
+            for url, path in schema["paths"].items()
+            if url.startswith("/Events/") and url != "/Events/IbetSecurityTokenDVP"
+        ]
+        # The DVP endpoint uses Depends(), which does not expose model field examples.
+        assert len(event_operations) == 4
+        for operation in event_operations:
+            filters = next(
+                parameter
+                for parameter in operation["parameters"]
+                if parameter["name"] == "argument_filters"
+            )
+            for example in filters["schema"]["examples"]:
+                assert isinstance(json.loads(example), dict)

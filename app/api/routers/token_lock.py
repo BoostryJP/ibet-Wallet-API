@@ -55,6 +55,7 @@ local_tz = ZoneInfo(TZ)
 router = APIRouter(prefix="/Token/Lock", tags=["token_info"])
 
 
+# GET: /Token/Lock
 @router.get(
     "",
     summary="Token Lock",
@@ -66,8 +67,13 @@ async def list_all_lock(
     async_session: DBAsyncSession,
     request_query: Annotated[ListAllTokenLockQuery, Query()],
 ):
-    """
-    Returns a list of locked positions.
+    """List token locks with a positive locked quantity.
+
+    Optional filters restrict token addresses, account, and locking address.
+    `result_set.total` counts positive locks after the token-address restriction; `count` also applies account and locking-address filters, before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
     """
     token_address_list = request_query.token_address_list
     lock_address = request_query.lock_address
@@ -159,6 +165,7 @@ async def list_all_lock(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# GET: /Token/Lock/Count
 @router.get(
     "/Count",
     summary="Token Lock Count",
@@ -170,8 +177,13 @@ async def retrieve_lock_count(
     async_session: DBAsyncSession,
     request_query: Annotated[RetrieveTokenLockCountQuery, Query()],
 ):
-    """
-    Returns count of locked positions.
+    """Count lock records with a positive locked quantity.
+
+    All supplied token, account, and locking-address filters are combined. The result counts records, not the sum of locked token quantities.
+    No matches returns `count=0`.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
     """
     token_address_list = request_query.token_address_list
     lock_address = request_query.lock_address
