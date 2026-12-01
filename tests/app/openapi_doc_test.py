@@ -85,6 +85,7 @@ class TestOpenAPIDoc:
         document = Path(__file__).resolve().parents[2] / "docs/ibet_wallet_api.yaml"
         with document.open(encoding="utf-8") as source:
             generated_schema = YAML(typ="safe").load(source)
+
         # Call API
         schema = client.get(self.apiurl_base).json()
 
