@@ -34,22 +34,27 @@ class TestOpenAPIDoc:
     ###########################################################################
 
     # <Normal_1>
+    # OpenAPI version and API title
     def test_normal_1(self, client: TestClient):
+        # Call API
         apiurl = self.apiurl_base
         resp = client.get(apiurl)
 
+        # Assertion
         assert resp.status_code == 200
         assert resp.json()["openapi"] == "3.1.0"
         assert resp.json()["info"]["title"] == "ibet Wallet API"
 
+    # <Normal_2>
+    # Disabled token types and missing tokens have distinct HTTP 404 schemas
     @pytest.mark.parametrize(
         "token_type", ["StraightBond", "Share", "Membership", "Coupon"]
     )
-    def test_normal_token_details_error_responses(
-        self, client: TestClient, token_type: str
-    ):
-        # Disabled types and missing tokens share HTTP 404 but have different payloads.
+    def test_normal_2(self, client: TestClient, token_type: str):
+        # Call API
         schema = client.get(self.apiurl_base).json()
+
+        # Assertion
         operation = schema["paths"][f"/Token/{token_type}/{{token_address}}"]["get"]
         response_schema = operation["responses"]["404"]["content"]["application/json"][
             "schema"
@@ -59,9 +64,13 @@ class TestOpenAPIDoc:
             {"$ref": "#/components/schemas/NotSupportedErrorResponse"},
         ]
 
-    def test_normal_validation_error_responses(self, client: TestClient):
-        # The API's validation handlers return 400, not FastAPI's default 422.
+    # <Normal_3>
+    # Validation errors are documented as HTTP 400 rather than HTTP 422
+    def test_normal_3(self, client: TestClient):
+        # Call API
         schema = client.get(self.apiurl_base).json()
+
+        # Assertion
         for path in schema["paths"].values():
             for operation in path.values():
                 assert "422" not in operation["responses"]
@@ -69,16 +78,26 @@ class TestOpenAPIDoc:
                 if "parameters" in operation or "requestBody" in operation:
                     assert "400" in operation["responses"]
 
-    def test_normal_generated_document(self, client: TestClient):
-        # Keep the published YAML aligned with the live OpenAPI endpoint.
+    # <Normal_4>
+    # Generated YAML matches the OpenAPI response
+    def test_normal_4(self, client: TestClient):
+        # Prepare data
         document = Path(__file__).resolve().parents[2] / "docs/ibet_wallet_api.yaml"
         with document.open(encoding="utf-8") as source:
             generated_schema = YAML(typ="safe").load(source)
-        assert generated_schema == client.get(self.apiurl_base).json()
-
-    def test_normal_event_filter_examples(self, client: TestClient):
-        # Examples must be usable JSON strings when copied into a query parameter.
+        # Call API
         schema = client.get(self.apiurl_base).json()
+
+        # Assertion
+        assert generated_schema == schema
+
+    # <Normal_5>
+    # Event argument filter examples are valid JSON objects
+    def test_normal_5(self, client: TestClient):
+        # Call API
+        schema = client.get(self.apiurl_base).json()
+
+        # Assertion
         event_operations = [
             path["get"]
             for url, path in schema["paths"].items()
