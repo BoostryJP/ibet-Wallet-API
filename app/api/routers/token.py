@@ -17,12 +17,15 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
+import json
+from collections.abc import AsyncIterator
 from datetime import timezone
 from typing import TYPE_CHECKING, Annotated, Optional, Sequence
 
 from fastapi import APIRouter, Path, Query
-from pydantic import UUID4
-from sqlalchemy import String, and_, asc, case, cast, desc, func, or_, select
+from fastapi.responses import StreamingResponse
+from pydantic import UUID4, Field, TypeAdapter
+from sqlalchemy import Select, String, and_, asc, case, cast, desc, func, or_, select
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import aliased
 
@@ -76,9 +79,7 @@ from app.model.schema.token import (
     TokenHoldersCollectionBatchStatus,
     TokenHoldersCollectionHolder,
     TransferApprovalHistory as TransferApprovalHistorySchema,
-    TransferDataMessage as TransferDataMessageSchema,
     TransferHistory as TransferHistorySchema,
-    TransferSourceEvent,
     TransferWithMessage as TransferWithMessageSchema,
 )
 from app.model.type import EthereumAddress
@@ -91,6 +92,49 @@ LOG = log.get_logger()
 async_web3 = AsyncWeb3Wrapper()
 
 router = APIRouter(prefix="", tags=["token_info"])
+
+_TRANSFER_HISTORY_TYPE = Annotated[
+    TransferHistorySchema | TransferWithMessageSchema,
+    Field(discriminator="source_event"),
+]
+_TRANSFER_HISTORY_BATCH_ADAPTER = TypeAdapter(list[_TRANSFER_HISTORY_TYPE])
+
+
+async def _stream_transfer_history_response(
+    async_session: DBAsyncSession,
+    stmt: Select[tuple[IDXTransfer]],
+    *,
+    count: int | None,
+    total: int | None,
+    offset: int | None,
+    limit: int | None,
+) -> AsyncIterator[bytes]:
+    """Stream validated transfer records in the existing response envelope."""
+    result = await async_session.stream_scalars(stmt.execution_options(yield_per=10000))
+    meta = json.dumps(
+        SuccessResponse.default()["meta"], ensure_ascii=False, separators=(",", ":")
+    )
+    result_set = json.dumps(
+        {"count": count, "offset": offset, "limit": limit, "total": total},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    yield (
+        f'{{"meta":{meta},"data":{{"result_set":{result_set},"transfer_history":['
+    ).encode()
+
+    first_record = True
+    async for partition in result.partitions(10000):
+        transfer_data = _TRANSFER_HISTORY_BATCH_ADAPTER.validate_python(
+            [transfer_event.json() for transfer_event in partition]
+        )
+        chunk = _TRANSFER_HISTORY_BATCH_ADAPTER.dump_json(transfer_data)[1:-1]
+        if not first_record:
+            yield b","
+        first_record = False
+        yield chunk
+
+    yield b"]}}"
 
 
 # GET: /Token/{token_address}/Status
@@ -1111,109 +1155,16 @@ async def list_all_transfer_histories(
     if request_query.limit is not None:
         stmt = stmt.limit(request_query.limit)
 
-    transfer_history: Sequence[IDXTransfer] = (await async_session.scalars(stmt)).all()
-
-    resp_data = [transfer_event.json() for transfer_event in transfer_history]
-    data = {
-        "result_set": {
-            "count": count,
-            "offset": request_query.offset,
-            "limit": request_query.limit,
-            "total": total,
-        },
-        "transfer_history": resp_data,
-    }
-
-    if TYPE_CHECKING:
-        type_checked_transfer_history: list[
-            TransferHistorySchema | TransferWithMessageSchema
-        ] = []
-        for transfer_event in transfer_history:
-            source_event = TransferSourceEvent(transfer_event.source_event)
-            data_value = transfer_event.data
-            # TODO: Migrate transfer.transaction_hash/token_address/from_address/to_address/value/created to NOT NULL and update ORM typing.
-            assert transfer_event.transaction_hash is not None
-            assert transfer_event.token_address is not None
-            assert transfer_event.from_address is not None
-            assert transfer_event.to_address is not None
-            assert transfer_event.value is not None
-            assert transfer_event.created is not None
-            message_value = transfer_event.message
-            # TODO: Once (source_event, message) constraints are enforced in DB schema and ORM typing, remove this runtime guard.
-            match message_value:
-                case "garnishment" | "inheritance" | "force_unlock" | "ibet_wst_bridge":
-                    message = message_value
-                case _:
-                    message = None
-            if (
-                source_event == TransferSourceEvent.Transfer
-                or source_event == TransferSourceEvent.Reallocation
-            ):
-                type_checked_transfer_history.append(
-                    TransferHistorySchema(
-                        transaction_hash=transfer_event.transaction_hash,
-                        token_address=transfer_event.token_address,
-                        from_address=transfer_event.from_address,
-                        to_address=transfer_event.to_address,
-                        value=transfer_event.value,
-                        message=message,
-                        created=IDXTransfer.format_timestamp(transfer_event.created),
-                        source_event=source_event,
-                        data=None,
-                    )
-                )
-            else:
-                transfer_data: TransferDataMessageSchema | dict[str, str]
-                # TODO: Once transfer.data JSON constraints are enforced in DB schema and ORM typing, remove this runtime guard.
-                if data_value is not None:
-                    message_in_data = data_value.get("message")
-                    match message_in_data:
-                        case "garnishment":
-                            transfer_data = TransferDataMessageSchema(
-                                message="garnishment"
-                            )
-                        case "inheritance":
-                            transfer_data = TransferDataMessageSchema(
-                                message="inheritance"
-                            )
-                        case "force_unlock":
-                            transfer_data = TransferDataMessageSchema(
-                                message="force_unlock"
-                            )
-                        case "ibet_wst_bridge":
-                            transfer_data = TransferDataMessageSchema(
-                                message="ibet_wst_bridge"
-                            )
-                        case _:
-                            transfer_data = {}
-                else:
-                    transfer_data = {}
-                type_checked_transfer_history.append(
-                    TransferWithMessageSchema(
-                        transaction_hash=transfer_event.transaction_hash,
-                        token_address=transfer_event.token_address,
-                        from_address=transfer_event.from_address,
-                        to_address=transfer_event.to_address,
-                        value=transfer_event.value,
-                        message=message,
-                        created=IDXTransfer.format_timestamp(transfer_event.created),
-                        source_event=source_event,
-                        data=transfer_data,
-                    )
-                )
-        _ = GenericSuccessResponse[TransferHistoriesResponse](
-            meta=Success200MetaModel(code=200, message="OK"),
-            data=TransferHistoriesResponse(
-                result_set=ResultSet(
-                    count=count,
-                    offset=request_query.offset,
-                    limit=request_query.limit,
-                    total=total,
-                ),
-                transfer_history=type_checked_transfer_history,
-            ),
+    return StreamingResponse(
+        _stream_transfer_history_response(
+            async_session,
+            stmt,
+            count=count,
+            total=total,
+            offset=request_query.offset,
+            limit=request_query.limit,
         )
-    return json_response({**SuccessResponse.default(), "data": data})
+    )
 
 
 # GET: /Token/{token_address}/TransferHistory
@@ -1312,119 +1263,17 @@ async def list_token_transfer_histories(
     if request_query.limit is not None:
         stmt = stmt.limit(request_query.limit)
 
-    transfer_history: Sequence[IDXTransfer] = (await async_session.scalars(stmt)).all()
-
-    resp_data = [transfer_event.json() for transfer_event in transfer_history]
-    data = {
-        "result_set": {
-            "count": count,
-            "offset": request_query.offset,
-            "limit": request_query.limit,
-            "total": total,
-        },
-        "transfer_history": resp_data,
-    }
-
-    if TYPE_CHECKING:
-        type_checked_transfer_history: list[
-            TransferHistorySchema | TransferWithMessageSchema
-        ] = []
-        for transfer_event in transfer_history:
-            source_event = TransferSourceEvent(transfer_event.source_event)
-            transaction_hash = transfer_event.transaction_hash
-            token_address_value = transfer_event.token_address
-            from_address_value = transfer_event.from_address
-            to_address_value = transfer_event.to_address
-            value = transfer_event.value
-            message_value = transfer_event.message
-            data_value = transfer_event.data
-            # TODO: Migrate transfer.transaction_hash/token_address/from_address/
-            # to_address/value to NOT NULL and update ORM typing.
-            assert transaction_hash is not None
-            assert token_address_value is not None
-            assert from_address_value is not None
-            assert to_address_value is not None
-            assert value is not None
-            assert transfer_event.created is not None
-            created = IDXTransfer.format_timestamp(transfer_event.created)
-            # TODO: Once (source_event, message) constraints are enforced in DB schema and ORM typing, remove this runtime guard.
-            match message_value:
-                case "garnishment" | "inheritance" | "force_unlock" | "ibet_wst_bridge":
-                    message = message_value
-                case _:
-                    message = None
-            # Explicit comparisons narrow both enum members in the response union.
-            if (
-                source_event == TransferSourceEvent.Transfer
-                or source_event == TransferSourceEvent.Reallocation
-            ):
-                type_checked_transfer_history.append(
-                    TransferHistorySchema(
-                        transaction_hash=transaction_hash,
-                        token_address=token_address_value,
-                        from_address=from_address_value,
-                        to_address=to_address_value,
-                        value=value,
-                        message=message,
-                        created=created,
-                        source_event=source_event,
-                        data=None,
-                    )
-                )
-            else:
-                transfer_data: TransferDataMessageSchema | dict[str, str]
-                # TODO: Once transfer.data JSON constraints are enforced in DB schema and ORM typing, remove this runtime guard.
-                if data_value is not None:
-                    message_in_data = data_value.get("message")
-                    match message_in_data:
-                        case "garnishment":
-                            transfer_data = TransferDataMessageSchema(
-                                message="garnishment"
-                            )
-                        case "inheritance":
-                            transfer_data = TransferDataMessageSchema(
-                                message="inheritance"
-                            )
-                        case "force_unlock":
-                            transfer_data = TransferDataMessageSchema(
-                                message="force_unlock"
-                            )
-                        case "ibet_wst_bridge":
-                            transfer_data = TransferDataMessageSchema(
-                                message="ibet_wst_bridge"
-                            )
-                        case _:
-                            transfer_data = {
-                                key: str(value) for key, value in data_value.items()
-                            }
-                else:
-                    transfer_data = {}
-                type_checked_transfer_history.append(
-                    TransferWithMessageSchema(
-                        transaction_hash=transaction_hash,
-                        token_address=token_address_value,
-                        from_address=from_address_value,
-                        to_address=to_address_value,
-                        value=value,
-                        message=message,
-                        created=created,
-                        source_event=source_event,
-                        data=transfer_data,
-                    )
-                )
-        _ = GenericSuccessResponse[TransferHistoriesResponse](
-            meta=Success200MetaModel(code=200, message="OK"),
-            data=TransferHistoriesResponse(
-                result_set=ResultSet(
-                    count=count,
-                    offset=request_query.offset,
-                    limit=request_query.limit,
-                    total=total,
-                ),
-                transfer_history=type_checked_transfer_history,
-            ),
-        )
-    return json_response({**SuccessResponse.default(), "data": data})
+    return StreamingResponse(
+        _stream_transfer_history_response(
+            async_session,
+            stmt,
+            count=count,
+            total=total,
+            offset=request_query.offset,
+            limit=request_query.limit,
+        ),
+        media_type="application/json",
+    )
 
 
 # POST: /Token/{token_address}/TransferHistory/Search
@@ -1557,119 +1406,16 @@ async def search_transfer_histories(
         stmt = stmt.offset(data.offset)
     if data.limit is not None:
         stmt = stmt.limit(data.limit)
-    transfer_history: Sequence[IDXTransfer] = (await async_session.scalars(stmt)).all()
-
-    resp_data = [transfer_event.json() for transfer_event in transfer_history]
-    resp_body = {
-        "result_set": {
-            "count": count,
-            "offset": data.offset,
-            "limit": data.limit,
-            "total": total,
-        },
-        "transfer_history": resp_data,
-    }
-
-    if TYPE_CHECKING:
-        type_checked_transfer_history: list[
-            TransferHistorySchema | TransferWithMessageSchema
-        ] = []
-        for transfer_event in transfer_history:
-            source_event = TransferSourceEvent(transfer_event.source_event)
-            transaction_hash = transfer_event.transaction_hash
-            token_address_value = transfer_event.token_address
-            from_address_value = transfer_event.from_address
-            to_address_value = transfer_event.to_address
-            value = transfer_event.value
-            message_value = transfer_event.message
-            data_value = transfer_event.data
-            # TODO: Migrate transfer.transaction_hash/token_address/from_address/
-            # to_address/value to NOT NULL and update ORM typing.
-            assert transaction_hash is not None
-            assert token_address_value is not None
-            assert from_address_value is not None
-            assert to_address_value is not None
-            assert value is not None
-            assert transfer_event.created is not None
-            created = IDXTransfer.format_timestamp(transfer_event.created)
-            # TODO: Once (source_event, message) constraints are enforced in DB schema and ORM typing, remove this runtime guard.
-            match message_value:
-                case "garnishment" | "inheritance" | "force_unlock" | "ibet_wst_bridge":
-                    message = message_value
-                case _:
-                    message = None
-            # Explicit comparisons narrow both enum members in the response union.
-            if (
-                source_event == TransferSourceEvent.Transfer
-                or source_event == TransferSourceEvent.Reallocation
-            ):
-                type_checked_transfer_history.append(
-                    TransferHistorySchema(
-                        transaction_hash=transaction_hash,
-                        token_address=token_address_value,
-                        from_address=from_address_value,
-                        to_address=to_address_value,
-                        value=value,
-                        message=message,
-                        created=created,
-                        source_event=source_event,
-                        data=None,
-                    )
-                )
-            else:
-                transfer_data: TransferDataMessageSchema | dict[str, str]
-                # TODO: Once transfer.data JSON constraints are enforced in DB schema and ORM typing, remove this runtime guard.
-                if data_value is not None:
-                    message_in_data = data_value.get("message")
-                    match message_in_data:
-                        case "garnishment":
-                            transfer_data = TransferDataMessageSchema(
-                                message="garnishment"
-                            )
-                        case "inheritance":
-                            transfer_data = TransferDataMessageSchema(
-                                message="inheritance"
-                            )
-                        case "force_unlock":
-                            transfer_data = TransferDataMessageSchema(
-                                message="force_unlock"
-                            )
-                        case "ibet_wst_bridge":
-                            transfer_data = TransferDataMessageSchema(
-                                message="ibet_wst_bridge"
-                            )
-                        case _:
-                            transfer_data = {
-                                key: str(value) for key, value in data_value.items()
-                            }
-                else:
-                    transfer_data = {}
-                type_checked_transfer_history.append(
-                    TransferWithMessageSchema(
-                        transaction_hash=transaction_hash,
-                        token_address=token_address_value,
-                        from_address=from_address_value,
-                        to_address=to_address_value,
-                        value=value,
-                        message=message,
-                        created=created,
-                        source_event=source_event,
-                        data=transfer_data,
-                    )
-                )
-        _ = GenericSuccessResponse[TransferHistoriesResponse](
-            meta=Success200MetaModel(code=200, message="OK"),
-            data=TransferHistoriesResponse(
-                result_set=ResultSet(
-                    count=count,
-                    offset=data.offset,
-                    limit=data.limit,
-                    total=total,
-                ),
-                transfer_history=type_checked_transfer_history,
-            ),
+    return StreamingResponse(
+        _stream_transfer_history_response(
+            async_session,
+            stmt,
+            count=count,
+            total=total,
+            offset=data.offset,
+            limit=data.limit,
         )
-    return json_response({**SuccessResponse.default(), "data": resp_body})
+    )
 
 
 # GET: /Token/{token_address}/TransferApprovalHistory
