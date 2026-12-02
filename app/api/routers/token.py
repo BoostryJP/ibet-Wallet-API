@@ -17,7 +17,6 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
-import json
 from collections.abc import AsyncIterator
 from datetime import timezone
 from typing import TYPE_CHECKING, Annotated, Optional, Sequence
@@ -85,7 +84,7 @@ from app.model.schema.token import (
 from app.model.type import EthereumAddress
 from app.utils.asyncio_utils import SemaphoreTaskGroup
 from app.utils.docs_utils import get_routers_responses
-from app.utils.fastapi_utils import json_response
+from app.utils.fastapi_utils import json_response, stream_result_set_response
 from app.utils.web3_utils import AsyncWeb3Wrapper
 
 LOG = log.get_logger()
@@ -103,38 +102,14 @@ _TRANSFER_HISTORY_BATCH_ADAPTER = TypeAdapter(list[_TRANSFER_HISTORY_TYPE])
 async def _stream_transfer_history_response(
     async_session: DBAsyncSession,
     stmt: Select[tuple[IDXTransfer]],
-    *,
-    count: int | None,
-    total: int | None,
-    offset: int | None,
-    limit: int | None,
 ) -> AsyncIterator[bytes]:
-    """Stream validated transfer records in the existing response envelope."""
+    """Stream validated transfer records as comma-separated JSON chunks."""
     result = await async_session.stream_scalars(stmt.execution_options(yield_per=10000))
-    meta = json.dumps(
-        SuccessResponse.default()["meta"], ensure_ascii=False, separators=(",", ":")
-    )
-    result_set = json.dumps(
-        {"count": count, "offset": offset, "limit": limit, "total": total},
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    yield (
-        f'{{"meta":{meta},"data":{{"result_set":{result_set},"transfer_history":['
-    ).encode()
-
-    first_record = True
     async for partition in result.partitions(10000):
         transfer_data = _TRANSFER_HISTORY_BATCH_ADAPTER.validate_python(
             [transfer_event.json() for transfer_event in partition]
         )
-        chunk = _TRANSFER_HISTORY_BATCH_ADAPTER.dump_json(transfer_data)[1:-1]
-        if not first_record:
-            yield b","
-        first_record = False
-        yield chunk
-
-    yield b"]}}"
+        yield _TRANSFER_HISTORY_BATCH_ADAPTER.dump_json(transfer_data)[1:-1]
 
 
 # GET: /Token/{token_address}/Status
@@ -1156,14 +1131,17 @@ async def list_all_transfer_histories(
         stmt = stmt.limit(request_query.limit)
 
     return StreamingResponse(
-        _stream_transfer_history_response(
-            async_session,
-            stmt,
-            count=count,
-            total=total,
-            offset=request_query.offset,
-            limit=request_query.limit,
-        )
+        stream_result_set_response(
+            result_set=ResultSet(
+                count=count,
+                total=total,
+                offset=request_query.offset,
+                limit=request_query.limit,
+            ),
+            item_field="transfer_history",
+            item_chunks=_stream_transfer_history_response(async_session, stmt),
+        ),
+        media_type="application/json",
     )
 
 
@@ -1264,13 +1242,15 @@ async def list_token_transfer_histories(
         stmt = stmt.limit(request_query.limit)
 
     return StreamingResponse(
-        _stream_transfer_history_response(
-            async_session,
-            stmt,
-            count=count,
-            total=total,
-            offset=request_query.offset,
-            limit=request_query.limit,
+        stream_result_set_response(
+            result_set=ResultSet(
+                count=count,
+                total=total,
+                offset=request_query.offset,
+                limit=request_query.limit,
+            ),
+            item_field="transfer_history",
+            item_chunks=_stream_transfer_history_response(async_session, stmt),
         ),
         media_type="application/json",
     )
@@ -1407,14 +1387,17 @@ async def search_transfer_histories(
     if data.limit is not None:
         stmt = stmt.limit(data.limit)
     return StreamingResponse(
-        _stream_transfer_history_response(
-            async_session,
-            stmt,
-            count=count,
-            total=total,
-            offset=data.offset,
-            limit=data.limit,
-        )
+        stream_result_set_response(
+            result_set=ResultSet(
+                count=count,
+                total=total,
+                offset=data.offset,
+                limit=data.limit,
+            ),
+            item_field="transfer_history",
+            item_chunks=_stream_transfer_history_response(async_session, stmt),
+        ),
+        media_type="application/json",
     )
 
 
