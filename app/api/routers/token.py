@@ -1386,6 +1386,7 @@ async def search_transfer_histories(
         stmt = stmt.offset(data.offset)
     if data.limit is not None:
         stmt = stmt.limit(data.limit)
+
     return StreamingResponse(
         stream_result_set_response(
             result_set=ResultSet(
