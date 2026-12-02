@@ -31,7 +31,6 @@ from pydantic_core import ArgsKwargs, ErrorDetails
 from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
-from starlette.middleware.gzip import GZipMiddleware
 
 from app import log
 from app.api.routers import (
@@ -192,8 +191,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# Compress large API responses without adding overhead to small responses.
-app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
 app.add_middleware(CacheControlMiddleware)
 app.add_middleware(ResponseLoggerMiddleware)
 app.add_middleware(StripTrailingSlashMiddleware)
