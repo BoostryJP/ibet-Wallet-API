@@ -70,9 +70,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/Admin", tags=["admin"])
 
 
-# ------------------------------
-# [管理]取扱トークン登録/一覧取得
-# ------------------------------
+# GET: /Admin/Tokens
 @router.get(
     "/Tokens",
     summary="List All Listed Tokens",
@@ -80,8 +78,9 @@ router = APIRouter(prefix="/Admin", tags=["admin"])
     response_model=GenericSuccessResponse[ListAllAdminTokensResponse],
 )
 async def list_all_admin_tokens(async_session: DBAsyncSession):
-    """
-    Returns a list of registered token.
+    """List all tokens registered with this service, including private listings.
+
+    Results are ordered by registration ID descending and include each token's visibility, issuer, and holding and selling limits.
     """
     listed_tokens: Sequence[Listing] = (
         await async_session.scalars(select(Listing).order_by(desc(Listing.id)))
@@ -110,6 +109,7 @@ async def list_all_admin_tokens(async_session: DBAsyncSession):
     return json_response({**SuccessResponse.default(), "data": listed_token_payload})
 
 
+# POST: /Admin/Tokens
 @router.post(
     "/Tokens",
     summary="Add the token to the list",
@@ -120,8 +120,15 @@ async def list_all_admin_tokens(async_session: DBAsyncSession):
 async def register_admin_token(
     async_session: DBAsyncSession, data: RegisterAdminTokenRequest
 ):
-    """
-    Add the token to the list
+    """Register a token for use with this wallet service.
+
+    The token must be registered in TokenList and its token type must be supported by this service.
+    After registration, clients can use the token's listing settings and submit signed transactions targeting its contract.
+    With `skip_conflict_error=true`, an already registered token returns its details without changing its existing listing settings.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the address is not a supported token registered in TokenList, or the request is invalid.
+    - 409 `DataConflictError` (code 40): the token is already registered or permitted as a transaction target and `skip_conflict_error` is false.
     """
     contract_address = data.contract_address
 
@@ -257,9 +264,7 @@ async def __fetch_token_details(
     return token_obj
 
 
-# ------------------------------
-# [管理]取扱トークン種別
-# ------------------------------
+# GET: /Admin/Tokens/Type
 @router.get(
     "/Tokens/Type",
     summary="Available status by token type",
@@ -268,8 +273,10 @@ async def __fetch_token_details(
     response_model_exclude_unset=True,
 )
 async def get_admin_token_type():
-    """
-    Returns available token type.
+    """Check which token types are available through this service.
+
+    A true flag means that APIs for that token type are enabled. It does not mean that any tokens of that type have been registered.
+    Use these flags to determine which token types to offer in a client application.
     """
     token_type_availability = {
         "IbetStraightBond": config.BOND_TOKEN_ENABLED,
@@ -290,9 +297,7 @@ async def get_admin_token_type():
     return json_response({**SuccessResponse.default(), "data": token_type_availability})
 
 
-# ------------------------------
-# [管理]取扱トークン情報取得/更新
-# ------------------------------
+# GET: /Admin/Tokens/{token_address}
 @router.get(
     "/Tokens/{token_address}",
     summary="Retrieve a Listed Token",
@@ -305,8 +310,12 @@ async def retrieve_admin_token(
     async_session: DBAsyncSession,
     token_address: str = Path(description="Token Address"),
 ):
-    """
-    Returns a listed token information.
+    """Retrieve a registered token's visibility, issuer, and holding and selling limits.
+
+    Private listings can also be retrieved by address.
+
+    Errors:
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     token = (
         await async_session.scalars(
@@ -336,6 +345,7 @@ async def retrieve_admin_token(
         raise DataNotExistsError()
 
 
+# POST: /Admin/Tokens/{token_address}
 @router.post(
     "/Tokens/{token_address}",
     summary="Update a Listed Token",
@@ -348,10 +358,14 @@ async def update_token(
     data: UpdateAdminTokenRequest,
     token_address: str = Path(description="Token Address"),
 ):
-    """
-    取扱トークン情報更新（個別）
+    """Update listing settings for a registered token.
 
-    指定したトークンの取扱情報を更新します。
+    Only non-null fields are applied; omitted or null fields retain their current values.
+    The operation updates wallet settings and does not change the token contract on-chain.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
     """
     # 更新対象レコードを取得
     # 更新対象のレコードが存在しない場合は404エラーを返す
@@ -392,6 +406,7 @@ async def update_token(
     return json_response(SuccessResponse.default())
 
 
+# DELETE: /Admin/Tokens/{token_address}
 @router.delete(
     "/Tokens/{token_address}",
     summary="Delete a Listed Token",
@@ -403,8 +418,13 @@ async def delete_token(
     async_session: DBAsyncSession,
     token_address: str = Path(description="Token Address"),
 ):
-    """
-    Deletes given token from listing.
+    """Unregister a token from this wallet service.
+
+    The token is removed from the service's listings and is no longer permitted as a registered transaction target.
+    The token contract and its on-chain balances remain unchanged. Repeating the request for an unregistered address also succeeds.
+
+    Errors:
+    - 500 `AppError` (code 0): the token could not be unregistered.
     """
     try:
         await async_session.execute(

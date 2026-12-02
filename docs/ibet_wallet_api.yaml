@@ -1,8 +1,17 @@
 openapi: 3.1.0
 info:
   title: ibet Wallet API
-  description: RPC services that provides utility tools for building a wallet 
-    system on ibet network
+  description: |
+    Utility APIs for building a wallet system on the ibet network.
+
+    Unless otherwise stated, successful responses contain `meta` and `data`. For transaction submission and
+    asynchronous requests, HTTP 200 confirms request processing; check the returned
+    transaction or job status to determine the final outcome.
+
+    Invalid path, query, or body parameters return HTTP 400 with `meta.code=88`
+    and validation details in `meta.description`, rather than HTTP 422.
+    Application errors use `meta.code`, `meta.message`, and an optional
+    `meta.description`; error codes must be interpreted together with the HTTP status.
   version: 26.12.0
 paths:
   /:
@@ -10,6 +19,11 @@ paths:
       tags:
         - root
       summary: Root
+      description: |-
+        Return the configured service name.
+
+        This endpoint returns a plain `server` object and does not check database or
+        blockchain availability.
       operationId: root__get
       responses:
         '200':
@@ -27,7 +41,15 @@ paths:
         - public_info
       summary: Information on issued tokens and associated institutions (key 
         managers)
-      description: List issued tokens and associated institutions (key managers)
+      description: |-
+        List consortium token information and associated key managers.
+
+        Results can include tokens that are not registered for handling by this wallet service.
+        `token_template` filters by token type. `result_set.total` counts all consortium tokens and `count` counts matches before pagination.
+        Results are sorted by token address in the requested direction.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
       operationId: ListAllPublicListedTokens
       parameters:
         - name: offset
@@ -104,7 +126,14 @@ paths:
       tags:
         - public_info
       summary: Public account information of ibet consortium members
-      description: List public accounts of ibet consortium members
+      description: |-
+        List public accounts of ibet consortium members.
+
+        `key_manager` uses exact matching and `key_manager_name` uses partial matching.
+        `result_set.total` counts all public accounts and `count` counts matches before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
       operationId: ListAllPublicAccounts
       parameters:
         - name: offset
@@ -186,7 +215,10 @@ paths:
       tags:
         - company_info
       summary: Issuer Information List
-      description: Returns a list of issuer information.
+      description: |-
+        List issuers of tokens registered with this service.
+
+        Only issuers with at least one eligible token are returned. Private listings are excluded unless `include_private_listing=true`.
       operationId: ListAllCompanies
       parameters:
         - name: include_private_listing
@@ -218,7 +250,14 @@ paths:
       tags:
         - company_info
       summary: Issuer Information
-      description: Returns given issuer information.
+      description: |-
+        Retrieve an issuer's company information and public encryption key.
+
+        `in_use_personal_info_addresses` lists the PersonalInfo contract addresses associated with the issuer's bond and share tokens, without duplicates.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the issuer address is invalid.
+        - 404 `DataNotExistsError` (code 30): no company information is available for the issuer.
       operationId: RetrieveCompanyInfo
       parameters:
         - name: eth_address
@@ -256,7 +295,15 @@ paths:
       tags:
         - company_info
       summary: List of tokens issued by issuer
-      description: Returns a list of tokens issued by given issuer.
+      description: |-
+        List tokens issued by the specified issuer and registered with this service.
+
+        Private listings are excluded unless `include_private_listing=true`.
+        Only tokens registered in TokenList whose token type is enabled are returned, ordered by registration ID descending.
+        No matching tokens produces an empty list.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
       operationId: ListAllCompanyTokens
       parameters:
         - name: eth_address
@@ -296,7 +343,10 @@ paths:
       tags:
         - admin
       summary: List All Listed Tokens
-      description: Returns a list of registered token.
+      description: |-
+        List all tokens registered with this service, including private listings.
+
+        Results are ordered by registration ID descending and include each token's visibility, issuer, and holding and selling limits.
       operationId: TokensGET
       responses:
         '200':
@@ -309,7 +359,16 @@ paths:
       tags:
         - admin
       summary: Add the token to the list
-      description: Add the token to the list
+      description: |-
+        Register a token for use with this wallet service.
+
+        The token must be registered in TokenList and its token type must be supported by this service.
+        After registration, clients can use the token's listing settings and submit signed transactions targeting its contract.
+        With `skip_conflict_error=true`, an already registered token returns its details without changing its existing listing settings.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the address is not a supported token registered in TokenList, or the request is invalid.
+        - 409 `DataConflictError` (code 40): the token is already registered or permitted as a transaction target and `skip_conflict_error` is false.
       operationId: TokensPOST
       requestBody:
         content:
@@ -344,7 +403,11 @@ paths:
       tags:
         - admin
       summary: Available status by token type
-      description: Returns available token type.
+      description: |-
+        Check which token types are available through this service.
+
+        A true flag means that APIs for that token type are enabled. It does not mean that any tokens of that type have been registered.
+        Use these flags to determine which token types to offer in a client application.
       operationId: TokenType
       responses:
         '200':
@@ -358,7 +421,13 @@ paths:
       tags:
         - admin
       summary: Retrieve a Listed Token
-      description: Returns a listed token information.
+      description: |-
+        Retrieve a registered token's visibility, issuer, and holding and selling limits.
+
+        Private listings can also be retrieved by address.
+
+        Errors:
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: TokenGET
       parameters:
         - name: token_address
@@ -393,9 +462,14 @@ paths:
         - admin
       summary: Update a Listed Token
       description: |-
-        取扱トークン情報更新（個別）
+        Update listing settings for a registered token.
 
-        指定したトークンの取扱情報を更新します。
+        Only non-null fields are applied; omitted or null fields retain their current values.
+        The operation updates wallet settings and does not change the token contract on-chain.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: TokenPOST
       parameters:
         - name: token_address
@@ -438,7 +512,14 @@ paths:
       tags:
         - admin
       summary: Delete a Listed Token
-      description: Deletes given token from listing.
+      description: |-
+        Unregister a token from this wallet service.
+
+        The token is removed from the service's listings and is no longer permitted as a registered transaction target.
+        The token contract and its on-chain balances remain unchanged. Repeating the request for an unregistered address also succeeds.
+
+        Errors:
+        - 500 `AppError` (code 0): the token could not be unregistered.
       operationId: TokenDELETE
       parameters:
         - name: token_address
@@ -473,7 +554,13 @@ paths:
       tags:
         - node_info
       summary: Blockchain node information
-      description: Returns node information.
+      description: |-
+        Retrieve addresses and ABIs for shared contracts used by this service.
+
+        Use the returned address and ABI pairs to prepare contract calls or signed transactions.
+        This includes PersonalInfo, escrow, security-token escrow, DVP, and E2EMessaging contracts.
+        A null address means that contract is not configured for this service, even if an ABI is returned.
+        A successful response does not confirm that the contracts are deployed or that the blockchain is reachable.
       operationId: NodeInfo
       responses:
         '200':
@@ -487,7 +574,14 @@ paths:
       tags:
         - node_info
       summary: Block synchronization status of the connected blockchain node
-      description: Returns block sync status of node.
+      description: |-
+        Check blockchain synchronization status and the latest available block number.
+
+        `is_synced=false` with `latest_block_number=null` means no synchronized node is available to the service. This result is returned with HTTP 200.
+        When `is_synced=true`, `latest_block_number` identifies the latest block reported by the service.
+
+        Errors:
+        - 503 `ServiceUnavailable` (code 503): the node did not provide its block number before a read timeout.
       operationId: NodeInfoBlockSyncStatus
       responses:
         '200':
@@ -513,7 +607,13 @@ paths:
       tags:
         - abi
       summary: StraightBond ABI
-      description: Returns ABI of IbetStraightBond.
+      description: |-
+        Return the ABI for `IbetStraightBond` bundled with this service.
+
+        Clients can use the ABI to encode calls and signed transactions for this token type.
+
+        Errors:
+        - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
       operationId: StraightBondABI
       responses:
         '200':
@@ -539,7 +639,13 @@ paths:
       tags:
         - abi
       summary: Share ABI
-      description: Returns ABI of IbetShare.
+      description: |-
+        Return the ABI for `IbetShare` bundled with this service.
+
+        Clients can use the ABI to encode calls and signed transactions for this token type.
+
+        Errors:
+        - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
       operationId: ShareABI
       responses:
         '200':
@@ -565,7 +671,13 @@ paths:
       tags:
         - abi
       summary: Membership ABI
-      description: Returns ABI of IbetMembership.
+      description: |-
+        Return the ABI for `IbetMembership` bundled with this service.
+
+        Clients can use the ABI to encode calls and signed transactions for this token type.
+
+        Errors:
+        - 404 `NotSupportedError` (code 10): membership token support is disabled for this service.
       operationId: MembershipABI
       responses:
         '200':
@@ -591,7 +703,13 @@ paths:
       tags:
         - abi
       summary: Coupon ABI
-      description: Returns ABI of IbetCoupon.
+      description: |-
+        Return the ABI for `IbetCoupon` bundled with this service.
+
+        Clients can use the ABI to encode calls and signed transactions for this token type.
+
+        Errors:
+        - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
       operationId: CouponABI
       responses:
         '200':
@@ -617,7 +735,13 @@ paths:
       tags:
         - user_info
       summary: Tagging account address
-      description: Tag any account address
+      description: |-
+        Create or replace the tag associated with an account address.
+
+        The tag can be used by holder and history search APIs. Updating a tag does not change on-chain account data.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
       operationId: TaggingAccountAddress
       requestBody:
         content:
@@ -643,7 +767,15 @@ paths:
       tags:
         - user_info
       summary: Retrieve registration status for PersonalInfo contract
-      description: Returns personal information about given address.
+      description: |-
+        Check personal-information registration for an account and issuer pair.
+
+        Use `personal_info_address` when supplied, otherwise the configured PersonalInfo contract.
+        Only registration status and addresses are returned; personal-information contents are not returned.
+        An unregistered pair returns `registered=false` with HTTP 200.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid or neither a request nor configured PersonalInfo contract address is available.
       operationId: RetrievePersonalInfoRegistrationStatus
       parameters:
         - name: account_address
@@ -690,7 +822,15 @@ paths:
       tags:
         - eth_rpc
       summary: Raw JSON-RPC endpoint
-      description: Executes ethereum JSON-RPC with given request body.
+      description: |-
+        Execute a JSON-RPC method with the supplied parameters.
+
+        `data` contains the complete JSON-RPC response, including `jsonrpc="2.0"` and `id=1`.
+        Check `data.error` as well as the HTTP status: a node-reported RPC error can be returned with HTTP 200.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 503 `ServiceUnavailable` (code 503): no synchronized node is available or the node cannot be contacted.
       operationId: EthereumJsonRpc
       requestBody:
         content:
@@ -725,7 +865,13 @@ paths:
       tags:
         - eth_rpc
       summary: Transaction count for the specified eth_address
-      description: Returns nonce counts of given ethereum address.
+      description: |-
+        Retrieve an account's nonce together with the node gas price and configured chain ID.
+
+        `block_identifier` selects the block state used for the nonce lookup. Use the returned values when preparing a transaction for signing.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the address or query is invalid.
       operationId: TransactionCount
       parameters:
         - name: eth_address
@@ -765,7 +911,25 @@ paths:
       tags:
         - eth_rpc
       summary: Send signed transaction
-      description: Sends raw transaction.
+      description: |-
+        Submit signed transactions in request order and wait for their receipts.
+
+        The target contract must be permitted by this service, such as a registered token or a shared contract returned by `/NodeInfo`.
+        Each result has a one-based `id` corresponding to the input position. Check every result: one transaction can fail while others succeed.
+
+        Per-transaction `status` values:
+        - `0`: the transaction could not be submitted or completed successfully. A hash may still be returned, so this status alone does not prove that nothing was submitted.
+        - `1`: a successful receipt was received.
+        - `2`: no receipt was received before the timeout and execution is not yet confirmed. Check the returned hash with `/Eth/WaitForTransactionReceipt`.
+        - `3`: the node rejected the nonce as too low.
+        - `4`: the transaction is already known to the node.
+
+        A hash is returned when submission succeeded. Contract reverts may include `error_code` and `error_msg`; these are null if the reason cannot be determined.
+        Use `/Eth/WaitForTransactionReceipt` to check a submitted transaction later.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 400 `SuspendedTokenError` (code 20): a listed target token is suspended; the request is rejected before submitting any transaction.
       operationId: SendRawTransaction
       requestBody:
         content:
@@ -794,8 +958,20 @@ paths:
       tags:
         - eth_rpc
       summary: Send signed transaction
-      description: Sends raw transaction without waiting for transaction 
-        receipt.
+      description: |-
+        Submit signed transactions in request order without waiting for receipts.
+
+        The target contract must be permitted by this service, such as a registered token or a shared contract returned by `/NodeInfo`.
+        Each result has a one-based `id` corresponding to the input position. Check every result: one submission can fail while others succeed.
+        `status=1` means the node accepted the transaction, not that execution succeeded.
+        `status=0` indicates decoding, permission, or submission failure; `3` means the nonce is too low, and `4` means the transaction is already known.
+        A transaction hash may be omitted or null on failure.
+
+        Use `/Eth/WaitForTransactionReceipt` with a returned hash to check execution.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 400 `SuspendedTokenError` (code 20): a listed target token is suspended; the request is rejected before submitting any transaction.
       operationId: SendRawTransactionNoWait
       requestBody:
         content:
@@ -824,7 +1000,14 @@ paths:
       tags:
         - eth_rpc
       summary: Wait for Transaction Receipt
-      description: Waits for transaction receipt returned.
+      description: |-
+        Wait up to `timeout` seconds for a submitted transaction's receipt.
+
+        `status=1` indicates successful execution. A mined revert returns HTTP 200 with `status=0` and optional contract error details, which are null if the reason cannot be determined.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
+        - 404 `DataNotExistsError` (code 30): no receipt is obtained before the timeout. This does not establish that the transaction failed; clients may retry.
       operationId: WaitForTransactionReceipt
       parameters:
         - name: transaction_hash
@@ -872,7 +1055,15 @@ paths:
       tags:
         - token_info
       summary: Token detail list of StraightBond tokens
-      description: '[StraightBond]Returns a detail list of tokens.'
+      description: |-
+        List straight bond token details for public tokens registered with this service.
+
+        Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+        `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters (after any `address_list` restriction).
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
+        - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
       operationId: StraightBondTokens
       parameters:
         - name: offset
@@ -1070,7 +1261,15 @@ paths:
       tags:
         - token_info
       summary: List of StraightBond token address
-      description: '[StraightBond]Returns a list of token addresses.'
+      description: |-
+        List straight bond token addresses for public tokens registered with this service.
+
+        Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+        `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
+        - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
       operationId: StraightBondTokenAddresses
       parameters:
         - name: offset
@@ -1255,7 +1454,16 @@ paths:
       tags:
         - token_info
       summary: StraightBond token details
-      description: '[StraightBond]Returns the details of the token.'
+      description: |-
+        Retrieve straight bond token attributes for a token registered with this service.
+
+        Private listings are also eligible. The address must identify the expected token type in the configured TokenList contract.
+        Returned attributes may lag behind recent on-chain changes.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the token address is invalid.
+        - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service, has a different token type, or its details cannot be retrieved.
       operationId: StraightBondTokenDetails
       parameters:
         - name: token_address
@@ -1296,7 +1504,15 @@ paths:
       tags:
         - token_info
       summary: Token detail list of Share tokens
-      description: '[Share]Returns a detail list of tokens.'
+      description: |-
+        List share token details for public tokens registered with this service.
+
+        Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+        `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters (after any `address_list` restriction).
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
+        - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
       operationId: ShareTokens
       parameters:
         - name: offset
@@ -1494,7 +1710,15 @@ paths:
       tags:
         - token_info
       summary: List of Share token address
-      description: '[Share]Returns a list of token addresses.'
+      description: |-
+        List share token addresses for public tokens registered with this service.
+
+        Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+        `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
+        - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
       operationId: ShareTokenAddresses
       parameters:
         - name: offset
@@ -1679,7 +1903,16 @@ paths:
       tags:
         - token_info
       summary: Share token details
-      description: '[Share]Returns the details of the token.'
+      description: |-
+        Retrieve share token attributes for a token registered with this service.
+
+        Private listings are also eligible. The address must identify the expected token type in the configured TokenList contract.
+        Returned attributes may lag behind recent on-chain changes.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the token address is invalid.
+        - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service, has a different token type, or its details cannot be retrieved.
       operationId: ShareTokenDetails
       parameters:
         - name: token_address
@@ -1710,14 +1943,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/NotSupportedErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/DataNotExistsErrorResponse'
+                  - $ref: '#/components/schemas/NotSupportedErrorResponse'
+                title: Response 404 Sharetokendetails
           description: Not Found
   /Token/Membership:
     get:
       tags:
         - token_info
       summary: Token detail list of Membership tokens
-      description: '[Membership]Returns a detail list of tokens.'
+      description: |-
+        List membership token details for public tokens registered with this service.
+
+        Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+        `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters (after any `address_list` restriction).
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
+        - 404 `NotSupportedError` (code 10): membership token support is disabled for this service.
       operationId: MembershipTokens
       parameters:
         - name: offset
@@ -1875,7 +2119,15 @@ paths:
       tags:
         - token_info
       summary: List of Membership token address
-      description: '[Membership]Returns a list of token addresses.'
+      description: |-
+        List membership token addresses for public tokens registered with this service.
+
+        Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+        `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
+        - 404 `NotSupportedError` (code 10): membership token support is disabled for this service.
       operationId: MembershipTokenAddresses
       parameters:
         - name: offset
@@ -2020,7 +2272,16 @@ paths:
       tags:
         - token_info
       summary: Membership token details
-      description: '[Membership]Returns the details of the token.'
+      description: |-
+        Retrieve membership token attributes for a token registered with this service.
+
+        Private listings are also eligible. The address must identify the expected token type in the configured TokenList contract.
+        Returned attributes may lag behind recent on-chain changes.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the token address is invalid.
+        - 404 `NotSupportedError` (code 10): membership token support is disabled for this service.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service, has a different token type, or its details cannot be retrieved.
       operationId: MembershipTokenDetails
       parameters:
         - name: token_address
@@ -2058,7 +2319,15 @@ paths:
       tags:
         - token_info
       summary: Token detail list of Coupon tokens
-      description: '[Coupon]Returns a detail list of tokens.'
+      description: |-
+        List coupon token details for public tokens registered with this service.
+
+        Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+        `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters (after any `address_list` restriction).
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
+        - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
       operationId: CouponTokens
       parameters:
         - name: offset
@@ -2216,7 +2485,15 @@ paths:
       tags:
         - token_info
       summary: List of Coupon token address
-      description: '[Coupon]Returns a list of token addresses.'
+      description: |-
+        List coupon token addresses for public tokens registered with this service.
+
+        Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+        `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
+        - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
       operationId: CouponTokenAddresses
       parameters:
         - name: offset
@@ -2361,7 +2638,16 @@ paths:
       tags:
         - token_info
       summary: Coupon token details
-      description: '[Coupon]Returns the details of the token.'
+      description: |-
+        Retrieve coupon token attributes for a token registered with this service.
+
+        Private listings are also eligible. The address must identify the expected token type in the configured TokenList contract.
+        Returned attributes may lag behind recent on-chain changes.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the token address is invalid.
+        - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service, has a different token type, or its details cannot be retrieved.
       operationId: CouponTokenDetails
       parameters:
         - name: token_address
@@ -2402,7 +2688,16 @@ paths:
       tags:
         - token_info
       summary: Token Status
-      description: Returns status of given token.
+      description: |-
+        Retrieve a token's current name, issuer, status, and transferability from contracts.
+
+        The token must be registered in TokenList.
+        Tokens do not need to be registered with this wallet service. `status=false` indicates a suspended token; `transferable` indicates whether transfers are enabled.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the token address is invalid.
+        - 404 `DataNotExistsError` (code 30): the token or its attributes cannot be resolved.
+        - 503 `ServiceUnavailable` (code 503): contract access is temporarily unavailable.
       operationId: TokenStatus
       parameters:
         - name: token_address
@@ -2446,7 +2741,17 @@ paths:
       tags:
         - token_info
       summary: Token holders
-      description: Returns a list of token holders for a given token.
+      description: |-
+        List holders of a token registered with this service, including private listings.
+
+        A holder must have a positive balance, pending transfer, exchange balance, exchange commitment, or locked quantity.
+        `locked` sums locks per account. Numeric filters apply only when both the value and its operator are supplied.
+        Results are ordered by the time each holder position was created, newest first.
+        `result_set.total` counts holders after the account-tag restriction; `count` applies the remaining filters, before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: TokenHolders
       parameters:
         - name: token_address
@@ -2642,8 +2947,18 @@ paths:
       tags:
         - token_info
       summary: Search Token holders
-      description: Returns a list of token holders for a given token using 
-        detailed search query.
+      description: |-
+        Search holders of a token registered with this service using a request body.
+
+        Private listings are also eligible. Only holders with a positive balance component or lock are considered.
+        `account_address_list` restricts accounts; an empty list imposes no account restriction.
+        Numeric filters require both a value and an operator. The `locked` filter compares each individual lock quantity, not the account total; the returned `locked` amount sums only matching locks.
+        Selecting `account_address_list` as the sort item follows the supplied address order; with an empty list it falls back to creation time.
+        `result_set.total` counts holders after the account-list restriction; `count` applies the remaining filters, before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: SearchTokenHolders
       parameters:
         - name: token_address
@@ -2687,7 +3002,15 @@ paths:
       tags:
         - token_info
       summary: Token holders count
-      description: Returns count of token holders for a given token.
+      description: |-
+        Count holders of a token registered with this service, including private listings.
+
+        A holder must have a positive balance, pending transfer, exchange balance, exchange commitment, or locked quantity.
+        Optional account-tag and issuer-exclusion filters apply. The result counts accounts, not token quantities.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: TokenHoldersCount
       parameters:
         - name: token_address
@@ -2746,8 +3069,17 @@ paths:
       tags:
         - token_info
       summary: Execute Batch Getting Token Holders At Specific BlockNumber
-      description: Enqueues task of collecting token holders for a given block 
-        number.
+      description: |-
+        Request asynchronous collection of token holders at a historical block.
+
+        The token must be registered with this service, including private listings. `block_number` must be between 1 and the node's current block number, inclusive, and `list_id` must be a previously unused UUID v4.
+        A new request returns `status="pending"`, which means the holder list is not yet ready.
+        If a non-failed collection already exists for the token and block, its `list_id` and status are returned instead. Always use the returned ID for subsequent retrieval.
+        Poll the collection retrieval endpoint until `status="done"`; `failed` indicates collection failure.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid, the block is outside the allowed range, or `list_id` has already been used.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: TokenHoldersCollection
       parameters:
         - name: token_address
@@ -2791,7 +3123,15 @@ paths:
       tags:
         - token_info
       summary: Token Holder At Specific BlockNumber
-      description: Returns a list of token holders at specific block number.
+      description: |-
+        Retrieve the status and holders of a historical collection.
+
+        `status` is `pending`, `done`, or `failed`. Treat the holder list as complete only when the status is `done`.
+        Holders are ordered by account address ascending.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid or `list_id` belongs to another token.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service or the collection ID does not exist.
       operationId: TokenHoldersList
       parameters:
         - name: token_address
@@ -2842,7 +3182,15 @@ paths:
       tags:
         - token_info
       summary: List all transfer history
-      description: Returns a list of transfer histories.
+      description: |-
+        List transfer history across tokens.
+
+        `account_tag` matches either sender or recipient. Address, event, transaction, timestamp, and quantity filters can further restrict results.
+        Numeric filtering requires both `value` and `value_operator`. Results are ordered by history ID ascending.
+        `result_set.total` counts records after the tag restriction; `count` applies the remaining filters, before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
       operationId: ListAllTransferHistory
       parameters:
         - name: offset
@@ -3009,7 +3357,16 @@ paths:
       tags:
         - token_info
       summary: List token transfer history
-      description: Returns a list of transfer histories for a given token.
+      description: |-
+        List transfer history for a token registered with this service, including private listings.
+
+        `account_tag` matches either sender or recipient. Numeric filtering requires both `value` and `value_operator`.
+        Results are ordered by history ID ascending.
+        `result_set.total` counts token records after the tag restriction; `count` applies the remaining filters, before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: ListTokenTransferHistory
       parameters:
         - name: token_address
@@ -3174,8 +3531,17 @@ paths:
       tags:
         - token_info
       summary: Search Token Transfer History
-      description: Returns a list of transfer histories for a given token using 
-        detailed search query.
+      description: |-
+        Search transfer history for a token registered with this service using a request body.
+
+        Private listings are also eligible. A nonempty `account_address_list` matches either sender or recipient.
+        Numeric filtering requires both `value` and `value_operator`; datetime bounds are inclusive.
+        Address-list sort modes use the supplied address order, falling back to history ID when the list is empty.
+        `result_set.total` counts token records after the account-list restriction; `count` applies the remaining filters, before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: SearchTokenTransferHistory
       parameters:
         - name: token_address
@@ -3219,8 +3585,16 @@ paths:
       tags:
         - token_info
       summary: Token Transfer Approval History
-      description: Returns a list of transfer approval histories for a given 
-        token.
+      description: |-
+        List transfer-approval history for a token registered with this service, including private listings.
+
+        `account_tag` matches either sender or recipient; `from_address` and `to_address` use partial matching.
+        Numeric filtering requires both `value` and `value_operator`. Results are ordered by exchange address and application ID ascending.
+        `result_set.total` counts token records after the tag restriction; `count` applies the remaining filters, before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: ListTokenTransferApprovalHistory
       parameters:
         - name: token_address
@@ -3333,8 +3707,17 @@ paths:
       tags:
         - token_info
       summary: Search Token Transfer Approval History
-      description: Returns a list of transfer approval histories for a given 
-        token using detailed search query.
+      description: |-
+        Search transfer-approval history for a token registered with this service using a request body.
+
+        Private listings are also eligible. A nonempty `account_address_list` matches either sender or recipient.
+        Application and approval datetime bounds are inclusive; equivalent timestamps with different UTC offsets select the same time range. Numeric filtering requires both `value` and `value_operator`.
+        `result_set.total` counts token records after the account-list restriction; `count` applies the remaining filters, before pagination.
+        Results are primarily ordered by exchange address and application ID ascending; `sort_item` and `sort_order` apply only within ties.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the token is not registered with this service.
       operationId: SearchTokenTransferApprovalHistory
       parameters:
         - name: token_address
@@ -3378,7 +3761,14 @@ paths:
       tags:
         - token_info
       summary: Token Lock
-      description: Returns a list of locked positions.
+      description: |-
+        List token locks with a positive locked quantity.
+
+        Optional filters restrict token addresses, account, and locking address.
+        `result_set.total` counts positive locks after the token-address restriction; `count` also applies account and locking-address filters, before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
       operationId: ListAllTokenLock
       parameters:
         - name: offset
@@ -3470,7 +3860,14 @@ paths:
       tags:
         - token_info
       summary: Token Lock Count
-      description: Returns count of locked positions.
+      description: |-
+        Count lock records with a positive locked quantity.
+
+        All supplied token, account, and locking-address filters are combined. The result counts records, not the sum of locked token quantities.
+        No matches returns `count=0`.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
       operationId: RetrieveTokenLockCount
       parameters:
         - name: token_address_list
@@ -3524,7 +3921,16 @@ paths:
       tags:
         - user_position
       summary: Share Token Locked Position
-      description: '[Share]Returns a list of locked positions.'
+      description: |-
+        List share token locks for an account with a positive locked quantity.
+
+        `token_address_list` restricts tokens and `lock_address` restricts the locking address.
+        `include_token_details=true` includes token attributes with each result.
+        `result_set.total` counts account locks after the token restriction; `count` also applies the lock-address filter, before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
       operationId: GetShareTokenLockedPosition
       parameters:
         - name: account_address
@@ -3631,7 +4037,16 @@ paths:
       tags:
         - user_position
       summary: Share Token Lock Events
-      description: '[Share]Returns a list of lock events.'
+      description: |-
+        List share token lock and unlock history for an account.
+
+        `category` selects lock or unlock events; omitting it selects both. Other filters, sorting, and pagination apply to the combined history.
+        `include_token_details=true` includes token attributes with each result.
+        `result_set.total` counts lock and unlock records after the token-address restriction across accounts; `count` counts matches for this account and the remaining filters before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
       operationId: GetShareTokenLockEvent
       parameters:
         - name: account_address
@@ -3769,7 +4184,16 @@ paths:
       tags:
         - user_position
       summary: StraightBond Token Locked Position
-      description: '[StraightBond]Returns a list of locked positions.'
+      description: |-
+        List straight bond token locks for an account with a positive locked quantity.
+
+        `token_address_list` restricts tokens and `lock_address` restricts the locking address.
+        `include_token_details=true` includes token attributes with each result.
+        `result_set.total` counts account locks after the token restriction; `count` also applies the lock-address filter, before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
       operationId: GetStraightBondTokenLockedPosition
       parameters:
         - name: account_address
@@ -3876,7 +4300,16 @@ paths:
       tags:
         - user_position
       summary: StraightBond Token Lock Events
-      description: '[StraightBond]Returns a list of lock events.'
+      description: |-
+        List straight bond token lock and unlock history for an account.
+
+        `category` selects lock or unlock events; omitting it selects both. Other filters, sorting, and pagination apply to the combined history.
+        `include_token_details=true` includes token attributes with each result.
+        `result_set.total` counts lock and unlock records after the token-address restriction across accounts; `count` counts matches for this account and the remaining filters before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
       operationId: GetStraightBondTokenLockEvent
       parameters:
         - name: account_address
@@ -4014,7 +4447,17 @@ paths:
       tags:
         - user_position
       summary: Share Token Position
-      description: '[Share]Returns a list of positions for a given account.'
+      description: |-
+        List share token positions for an account across tokens registered with this service.
+
+        Private listings are also eligible. Positions are omitted when all balance components are zero.
+        `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+        `include_token_details=true` includes token attributes instead of only the token address.
+        `result_set.count` and `total` count matching positions before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
       operationId: GetShareTokenPosition
       parameters:
         - name: account_address
@@ -4098,7 +4541,17 @@ paths:
       tags:
         - user_position
       summary: StraightBond Token Position
-      description: '[StraightBond]Returns a list of positions for a given account.'
+      description: |-
+        List straight bond token positions for an account across tokens registered with this service.
+
+        Private listings are also eligible. Positions are omitted when all balance components are zero.
+        `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+        `include_token_details=true` includes token attributes instead of only the token address.
+        `result_set.count` and `total` count matching positions before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
       operationId: GetStraightBondTokenPosition
       parameters:
         - name: account_address
@@ -4182,7 +4635,17 @@ paths:
       tags:
         - user_position
       summary: Membership Token Position
-      description: '[Membership]Returns a list of positions for a given account.'
+      description: |-
+        List membership token positions for an account across tokens registered with this service.
+
+        Private listings are also eligible. Positions are omitted when all balance components are zero.
+        `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+        `include_token_details=true` includes token attributes instead of only the token address.
+        `result_set.count` and `total` count matching positions before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): membership token support is disabled for this service.
       operationId: GetMembershipTokenPosition
       parameters:
         - name: account_address
@@ -4266,7 +4729,17 @@ paths:
       tags:
         - user_position
       summary: Coupon Token Position
-      description: '[Coupon]Returns a list of positions for a given account.'
+      description: |-
+        List coupon token positions for an account across tokens registered with this service.
+
+        Private listings are also eligible. A coupon position is also returned when the account has used coupons or has a recorded incoming transfer, even if its current balance is zero.
+        `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+        `include_token_details=true` includes token attributes instead of only the token address.
+        `result_set.count` and `total` count matching positions before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
       operationId: GetCouponTokenPosition
       parameters:
         - name: account_address
@@ -4350,7 +4823,16 @@ paths:
       tags:
         - user_position
       summary: Share Token Position By Token Address
-      description: '[Share]Returns a position for a given account and token.'
+      description: |-
+        Retrieve an account's share token position with token attributes.
+
+        The token must be registered with this service; private listings are also eligible.
+        `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
+        - 404 `DataNotExistsError` (code 30): the token is unavailable for this type or the account has no retrievable position.
       operationId: GetShareTokenPositionByAddress
       parameters:
         - name: account_address
@@ -4409,7 +4891,16 @@ paths:
       tags:
         - user_position
       summary: StraightBond Token Position By Token Address
-      description: '[StraightBond]Returns a position for a given account and token.'
+      description: |-
+        Retrieve an account's straight bond token position with token attributes.
+
+        The token must be registered with this service; private listings are also eligible.
+        `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
+        - 404 `DataNotExistsError` (code 30): the token is unavailable for this type or the account has no retrievable position.
       operationId: GetStraightBondTokenPositionByAddress
       parameters:
         - name: account_address
@@ -4468,7 +4959,16 @@ paths:
       tags:
         - user_position
       summary: Membership Token Position By Token Address
-      description: '[Membership]Returns a position for a given account and token.'
+      description: |-
+        Retrieve an account's membership token position with token attributes.
+
+        The token must be registered with this service; private listings are also eligible.
+        `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): membership token support is disabled for this service.
+        - 404 `DataNotExistsError` (code 30): the token is unavailable for this type or the account has no retrievable position.
       operationId: GetMembershipTokenPositionByAddress
       parameters:
         - name: account_address
@@ -4527,7 +5027,16 @@ paths:
       tags:
         - user_position
       summary: Coupon Token Position By Token Address
-      description: '[Coupon]Returns a position for a given account and token.'
+      description: |-
+        Retrieve an account's coupon token position with token attributes.
+
+        The token must be registered with this service; private listings are also eligible.
+        `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
+        - 404 `DataNotExistsError` (code 30): the token is unavailable for this type or the account has no retrievable position.
       operationId: GetCouponTokenPositionByAddress
       parameters:
         - name: account_address
@@ -4586,7 +5095,14 @@ paths:
       tags:
         - user_position
       summary: List All Coupon Consumptions
-      description: '[Coupon]Returns a list of consumption for a given account address.'
+      description: |-
+        List coupon consumption records for an account and token.
+
+        Records are ordered by block timestamp ascending. No matching records produces an empty list.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): an address is invalid.
+        - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
       operationId: ListAllCouponConsumptions
       parameters:
         - name: account_address
@@ -4629,7 +5145,16 @@ paths:
       tags:
         - user_position
       summary: Token Position
-      description: Returns a list of token positions.
+      description: |-
+        List token positions for an account across enabled token types.
+
+        `token_type_list` restricts the types; omitting it selects all enabled types.
+        Only tokens registered with this service are eligible, including private listings. Positions with a nonzero balance, pending transfer, exchange balance, exchange commitment, lock total, or coupon usage are returned.
+        Results contain token attributes and follow token registration order, oldest first.
+        `result_set.count` and `total` count matching positions before pagination. If no requested type is enabled, the response contains an empty list.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query or account address is invalid.
       operationId: GetTokenPosition
       parameters:
         - name: account_address
@@ -4695,7 +5220,14 @@ paths:
       tags:
         - user_notification
       summary: Notification List
-      description: Returns notifications filtered by given query.
+      description: |-
+        List notifications with optional category, account, type, and priority filters.
+
+        Read and logically deleted notifications are included. `result_set.total` counts all stored notifications; `count` counts matches before pagination.
+        `sort_id` is a one-based position within the filtered result, including the requested offset.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
       operationId: GetNotifications
       parameters:
         - name: offset
@@ -4793,7 +5325,14 @@ paths:
       tags:
         - user_notification
       summary: Mark all notifications as read
-      description: Registers all notifications as read.
+      description: |-
+        Set the read state of all notifications for an account.
+
+        `is_read=true` marks them as read and `false` marks them as unread. Logically deleted notifications are also updated.
+        The request succeeds when the account has no notifications.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
       operationId: NotificationsRead
       requestBody:
         content:
@@ -4819,7 +5358,13 @@ paths:
       tags:
         - user_notification
       summary: Get the number of unread notifications
-      description: Returns count of notifications filtered by given query.
+      description: |-
+        Count unread notifications for the specified account.
+
+        Logically deleted notifications are excluded. An account without matching notifications receives `unread_counts=0`.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the query is invalid.
       operationId: NotificationsCount
       parameters:
         - name: address
@@ -4846,7 +5391,15 @@ paths:
       tags:
         - user_notification
       summary: Update Notification
-      description: Registers given notification as read.
+      description: |-
+        Update a notification's read, flag, or logical-deletion state.
+
+        Only non-null fields are applied. Setting `is_deleted=true` records the current deletion time; setting it to false clears `deleted_at`.
+        The updated notification is returned, including when it is logically deleted.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the notification ID does not exist.
       operationId: PostNotifications
       parameters:
         - name: notification_id
@@ -4886,7 +5439,14 @@ paths:
       tags:
         - user_notification
       summary: Delete Notification
-      description: Deletes given notification.
+      description: |-
+        Permanently delete a notification.
+
+        Use the update endpoint with `is_deleted=true` when logical deletion is required.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
+        - 404 `DataNotExistsError` (code 30): the notification ID does not exist, including after a previous permanent deletion.
       operationId: DeleteNotification
       parameters:
         - name: notification_id
@@ -4921,8 +5481,14 @@ paths:
       tags:
         - messaging
       summary: Retrieve message encryption key
-      description: Returns encryption key for use in e2e messaging for given 
-        account address.
+      description: |-
+        Retrieve a recipient's public key and key type from the configured E2EMessaging contract.
+
+        Use the returned key to encrypt messages for `account_address`. This operation does not create or register a key.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the account address is invalid.
+        - 404 `DataNotExistsError` (code 30): the recipient has no registered public key.
       operationId: EncryptionKey
       parameters:
         - name: account_address
@@ -4960,7 +5526,15 @@ paths:
       tags:
         - messaging
       summary: List Emails
-      description: Returns email delivery metadata filtered by status.
+      description: |-
+        List delivery metadata for emails with the requested status, ordered by ID ascending.
+
+        The response contains IDs, statuses, and timestamps; message contents and recipients are not returned. Use these IDs when requesting retries with `POST /Mail/Resend`.
+        Only pending and failed requests can be listed. Absence from the list is not a delivery receipt.
+        `result_set.count` and `total` both count all emails with that status before pagination.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the status or pagination parameters are invalid.
       operationId: ListEmails
       parameters:
         - name: offset
@@ -5013,14 +5587,22 @@ paths:
       tags:
         - messaging
       summary: Send Email
-      description: Sends Email.
+      description: |-
+        Request email delivery to each address in `to_emails`.
+
+        HTTP 200 means the delivery request was accepted; it does not confirm that recipients received the email.
+        Use `GET /Mail` to list pending or failed requests. Successfully processed requests no longer appear in that list.
+        Attachment content and filename must be supplied together.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
       operationId: SendEmail
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/SendMailRequest'
-        required: true
       responses:
         '200':
           description: Successful Response
@@ -5029,7 +5611,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/SuccessResponse'
         '400':
-          description: Bad Request
           content:
             application/json:
               schema:
@@ -5037,12 +5618,21 @@ paths:
                   - $ref: '#/components/schemas/InvalidParameterErrorResponse'
                   - $ref: '#/components/schemas/RequestValidationErrorResponse'
                 title: Response 400 Sendemail
+          description: Bad Request
   /Mail/Resend:
     post:
       tags:
         - messaging
       summary: Resend failed Emails
-      description: Queues selected failed emails for delivery.
+      description: |-
+        Request another delivery attempt for failed emails.
+
+        Every requested ID must exist and have status `failed`. If any ID is missing or has another status, none of the selected emails is scheduled for retry.
+        On success, all selected emails change to `pending`. HTTP 200 confirms acceptance of the retry request, not completed delivery.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid or any selected email is not failed.
+        - 404 `DataNotExistsError` (code 30): any requested email ID does not exist.
       operationId: ResendEmails
       requestBody:
         content:
@@ -5077,7 +5667,13 @@ paths:
       tags:
         - messaging
       summary: Send chat messages using incoming webhooks
-      description: Sends Chat Webhook.
+      description: |-
+        Request delivery of a chat message to the service's configured webhook destination.
+
+        `message` must be a JSON-encoded string. HTTP 200 confirms acceptance of the request; delivery occurs later and is not confirmed by this response.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): the request is invalid.
       operationId: SendChatWebhook
       requestBody:
         content:
@@ -5106,7 +5702,17 @@ paths:
       tags:
         - contract_log
       summary: List all E2EMessaging event logs
-      description: Returns a list of E2EMessaging event logs.
+      description: |-
+        Retrieve event logs for the service's E2EMessaging contract.
+
+        The block bounds are inclusive and must satisfy `1 <= from_block <= to_block` and `to_block - from_block <= 10000`.
+        `argument_filters` must be a JSON-encoded object, with fields appropriate to the event ABI.
+        Omitting `event` selects all supported events. Results are ordered by block number and log index in ascending order. No matching logs produces an empty list.
+        An empty result can also mean the blockchain node could not supply logs for the requested event; it does not guarantee that no such events occurred.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): query parameters, argument filters, or event data are invalid.
+        - 400 `RequestBlockRangeLimitExceededError` (code 31): `to_block - from_block` exceeds 10000.
       operationId: E2EMessagingEvents
       parameters:
         - name: from_block
@@ -5144,11 +5750,11 @@ paths:
             anyOf:
               - type: string
               - type: 'null'
-            description: 'filter argument. serialize obj to a JSON formatted str required.eg.```{"sender":
-              "0x0000000000000000000000000000000000000000"}```'
+            description: Event argument filters as a JSON-encoded object.
+            examples:
+              - '{"sender":"0x0000000000000000000000000000000000000000"}'
             title: Argument Filters
-          description: 'filter argument. serialize obj to a JSON formatted str required.eg.```{"sender":
-            "0x0000000000000000000000000000000000000000"}```'
+          description: Event argument filters as a JSON-encoded object.
       responses:
         '200':
           description: Successful Response
@@ -5171,7 +5777,17 @@ paths:
       tags:
         - contract_log
       summary: List all IbetEscrow event logs
-      description: Returns a list of IbetEscrow event logs.
+      description: |-
+        Retrieve event logs for the service's IbetEscrow contract.
+
+        The block bounds are inclusive and must satisfy `1 <= from_block <= to_block` and `to_block - from_block <= 10000`.
+        `argument_filters` must be a JSON-encoded object, with fields appropriate to the event ABI.
+        Omitting `event` selects all supported events. Results are ordered by block number and log index in ascending order. No matching logs produces an empty list.
+        An empty result can also mean the blockchain node could not supply logs for the requested event; it does not guarantee that no such events occurred.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): query parameters, argument filters, or event data are invalid.
+        - 400 `RequestBlockRangeLimitExceededError` (code 31): `to_block - from_block` exceeds 10000.
       operationId: IbetEscrowEvents
       parameters:
         - name: from_block
@@ -5209,11 +5825,11 @@ paths:
             anyOf:
               - type: string
               - type: 'null'
-            description: 'filter argument. serialize obj to a JSON formatted str required.eg.```{    "escrowId":
-              0    "token": "0x0000000000000000000000000000000000000000"}```'
+            description: Event argument filters as a JSON-encoded object.
+            examples:
+              - '{"escrowId":0,"token":"0x0000000000000000000000000000000000000000"}'
             title: Argument Filters
-          description: 'filter argument. serialize obj to a JSON formatted str required.eg.```{    "escrowId":
-            0    "token": "0x0000000000000000000000000000000000000000"}```'
+          description: Event argument filters as a JSON-encoded object.
       responses:
         '200':
           description: Successful Response
@@ -5236,7 +5852,17 @@ paths:
       tags:
         - contract_log
       summary: List all IbetSecurityTokenEscrow event logs
-      description: Returns a list of IbetSecurityTokenEscrow event logs.
+      description: |-
+        Retrieve event logs for the service's IbetSecurityTokenEscrow contract.
+
+        The block bounds are inclusive and must satisfy `1 <= from_block <= to_block` and `to_block - from_block <= 10000`.
+        `argument_filters` must be a JSON-encoded object, with fields appropriate to the event ABI.
+        Supported results include escrow events, ApplyForTransfer, CancelTransfer, and ApproveTransfer. FinishTransfer is not returned, even when it is specified as `event`. Results are ordered by block number and log index in ascending order. No matching logs produces an empty list.
+        An empty result can also mean the blockchain node could not supply logs for the requested event; it does not guarantee that no such events occurred.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): query parameters, argument filters, or event data are invalid.
+        - 400 `RequestBlockRangeLimitExceededError` (code 31): `to_block - from_block` exceeds 10000.
       operationId: IbetSecurityTokenEscrowEvents
       parameters:
         - name: from_block
@@ -5274,11 +5900,11 @@ paths:
             anyOf:
               - type: string
               - type: 'null'
-            description: 'filter argument. serialize obj to a JSON formatted str required.eg.```{    "escrowId":
-              0    "token": "0x0000000000000000000000000000000000000000"}```'
+            description: Event argument filters as a JSON-encoded object.
+            examples:
+              - '{"escrowId":0,"token":"0x0000000000000000000000000000000000000000"}'
             title: Argument Filters
-          description: 'filter argument. serialize obj to a JSON formatted str required.eg.```{    "escrowId":
-            0    "token": "0x0000000000000000000000000000000000000000"}```'
+          description: Event argument filters as a JSON-encoded object.
       responses:
         '200':
           description: Successful Response
@@ -5301,7 +5927,18 @@ paths:
       tags:
         - contract_log
       summary: List all IbetSecurityTokenDVP event logs
-      description: Returns a list of IbetSecurityTokenDVP event logs.
+      description: |-
+        Retrieve event logs for the service's IbetSecurityTokenDVP contract.
+
+        The block bounds are inclusive and must satisfy `1 <= from_block <= to_block` and `to_block - from_block <= 10000`.
+        `argument_filters` must be a JSON-encoded object, for example `{"deliveryId":0}`.
+        Omitting `event` selects all supported events. Results are ordered by block number and log index in ascending order. No matching logs produces an empty list.
+        An empty result can also mean the blockchain node could not supply logs for the requested event; it does not guarantee that no such events occurred.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): query parameters, argument filters, or event data are invalid.
+        - 400 `RequestBlockRangeLimitExceededError` (code 31): `to_block - from_block` exceeds 10000.
+        - 404 `DataNotExistsError` (code 30): the DVP contract address is not configured.
       operationId: IbetSecurityTokenDVPEvents
       parameters:
         - name: from_block
@@ -5362,7 +5999,17 @@ paths:
       tags:
         - contract_log
       summary: List all IbetSecurityTokenInterface event logs
-      description: Returns a list of IbetSecurityTokenInterface event logs.
+      description: |-
+        Retrieve `IbetSecurityTokenInterface` event logs for the specified token address.
+
+        The block bounds are inclusive and must satisfy `1 <= from_block <= to_block` and `to_block - from_block <= 10000`.
+        `argument_filters` must be a JSON-encoded object, with fields appropriate to the event ABI.
+        Omitting `event` selects all supported events. Results are ordered by block number and log index in ascending order. No matching logs produces an empty list.
+        An empty result can also mean the blockchain node could not supply logs for the requested event; it does not guarantee that no such events occurred.
+
+        Errors:
+        - 400 `InvalidParameterError` (code 88): query parameters, argument filters, or event data are invalid.
+        - 400 `RequestBlockRangeLimitExceededError` (code 31): `to_block - from_block` exceeds 10000.
       operationId: IbetSecurityTokenInterfaceEvents
       parameters:
         - name: token_address
@@ -5408,11 +6055,11 @@ paths:
             anyOf:
               - type: string
               - type: 'null'
-            description: 'filter argument. serialize obj to a JSON formatted str required.eg.```{    "from":
-              "0x0000000000000000000000000000000000000000"    "to": "0x0000000000000000000000000000000000000000"}```'
+            description: Event argument filters as a JSON-encoded object.
+            examples:
+              - '{"from":"0x0000000000000000000000000000000000000000","to":"0x0000000000000000000000000000000000000000"}'
             title: Argument Filters
-          description: 'filter argument. serialize obj to a JSON formatted str required.eg.```{    "from":
-            "0x0000000000000000000000000000000000000000"    "to": "0x0000000000000000000000000000000000000000"}```'
+          description: Event argument filters as a JSON-encoded object.
       responses:
         '200':
           description: Successful Response

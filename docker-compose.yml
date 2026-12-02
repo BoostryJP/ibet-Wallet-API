@@ -52,6 +52,8 @@ services:
       - anvil-network
     volumes:
       - ./cov:/app/ibet-Wallet-API/cov
+      # Supply the generated specification for OpenAPI consistency tests.
+      - ./docs:/app/ibet-Wallet-API/docs:ro
   ibet-wallet-api-mysql:
     image: ibet-wallet-api
     build:
@@ -75,3 +77,5 @@ services:
       - anvil-network
     volumes:
       - ./cov:/app/ibet-Wallet-API/cov
+      # Supply the generated specification for OpenAPI consistency tests.
+      - ./docs:/app/ibet-Wallet-API/docs:ro

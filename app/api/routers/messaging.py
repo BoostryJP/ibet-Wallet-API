@@ -51,6 +51,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="", tags=["messaging"])
 
 
+# GET: /Mail
 @router.get(
     "/Mail",
     summary="List Emails",
@@ -61,8 +62,14 @@ async def list_mails(
     async_session: DBAsyncSession,
     request_query: Annotated[ListMailsQuery, Query()],
 ) -> GenericSuccessResponse[ListMailsResponse]:
-    """
-    Returns email delivery metadata filtered by status.
+    """List delivery metadata for emails with the requested status, ordered by ID ascending.
+
+    The response contains IDs, statuses, and timestamps; message contents and recipients are not returned. Use these IDs when requesting retries with `POST /Mail/Resend`.
+    Only pending and failed requests can be listed. Absence from the list is not a delivery receipt.
+    `result_set.count` and `total` both count all emails with that status before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the status or pagination parameters are invalid.
     """
     stmt = (
         select(Mail.id, Mail.status, Mail.created, Mail.modified)
@@ -109,6 +116,7 @@ async def list_mails(
     )
 
 
+# POST: /Mail
 @router.post(
     "/Mail",
     summary="Send Email",
@@ -117,8 +125,14 @@ async def list_mails(
     responses=get_routers_responses(InvalidParameterError),
 )
 async def send_mail(async_session: DBAsyncSession, data: SendMailRequest):
-    """
-    Sends Email.
+    """Request email delivery to each address in `to_emails`.
+
+    HTTP 200 means the delivery request was accepted; it does not confirm that recipients received the email.
+    Use `GET /Mail` to list pending or failed requests. Successfully processed requests no longer appear in that list.
+    Attachment content and filename must be supplied together.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
     """
     for to_email in data.to_emails:
         mail = Mail()
@@ -141,6 +155,7 @@ async def send_mail(async_session: DBAsyncSession, data: SendMailRequest):
     return json_response(SuccessResponse.default())
 
 
+# POST: /Mail/Resend
 @router.post(
     "/Mail/Resend",
     summary="Resend failed Emails",
@@ -151,8 +166,14 @@ async def resend_mails(
     async_session: DBAsyncSession,
     data: ResendMailsRequest,
 ) -> SuccessResponse:
-    """
-    Queues selected failed emails for delivery.
+    """Request another delivery attempt for failed emails.
+
+    Every requested ID must exist and have status `failed`. If any ID is missing or has another status, none of the selected emails is scheduled for retry.
+    On success, all selected emails change to `pending`. HTTP 200 confirms acceptance of the retry request, not completed delivery.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid or any selected email is not failed.
+    - 404 `DataNotExistsError` (code 30): any requested email ID does not exist.
     """
     mail_list: Sequence[tuple[int, MailStatus]] = (
         (
@@ -187,6 +208,7 @@ async def resend_mails(
     )
 
 
+# POST: /Chat/Webhook
 @router.post(
     "/Chat/Webhook",
     summary="Send chat messages using incoming webhooks",
@@ -197,8 +219,12 @@ async def resend_mails(
 async def send_chat_webhook(
     async_session: DBAsyncSession, data: SendChatWebhookRequest
 ):
-    """
-    Sends Chat Webhook.
+    """Request delivery of a chat message to the service's configured webhook destination.
+
+    `message` must be a JSON-encoded string. HTTP 200 confirms acceptance of the request; delivery occurs later and is not confirmed by this response.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
     """
     hook = ChatWebhook()
     hook.message = json.dumps(data.message)

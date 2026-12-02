@@ -382,7 +382,7 @@ class ListAllLockEvent:
         return data
 
 
-# /Position/{account_address}/Share/Lock
+# GET: /Position/{account_address}/Share/Lock
 @router.get(
     "/{account_address}/Share/Lock",
     summary="Share Token Locked Position",
@@ -397,8 +397,15 @@ async def list_all_share_locked_position(
         ListAllLock(TokenType.IbetShare, ShareToken, IDXShareToken)
     ),
 ):
-    """
-    [Share]Returns a list of locked positions.
+    """List share token locks for an account with a positive locked quantity.
+
+    `token_address_list` restricts tokens and `lock_address` restricts the locking address.
+    `include_token_details=true` includes token attributes with each result.
+    `result_set.total` counts account locks after the token restriction; `count` also applies the lock-address filter, before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
     """
     if TYPE_CHECKING:
         result_set = data["result_set"]
@@ -427,7 +434,7 @@ async def list_all_share_locked_position(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
-# /Position/{account_address}/Share/Lock/Event
+# GET: /Position/{account_address}/Share/Lock/Event
 @router.get(
     "/{account_address}/Share/Lock/Event",
     summary="Share Token Lock Events",
@@ -442,8 +449,15 @@ async def list_all_share_lock_events(
         ListAllLockEvent(TokenType.IbetShare, ShareToken, IDXShareToken)
     ),
 ):
-    """
-    [Share]Returns a list of lock events.
+    """List share token lock and unlock history for an account.
+
+    `category` selects lock or unlock events; omitting it selects both. Other filters, sorting, and pagination apply to the combined history.
+    `include_token_details=true` includes token attributes with each result.
+    `result_set.total` counts lock and unlock records after the token-address restriction across accounts; `count` counts matches for this account and the remaining filters before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
     """
     if TYPE_CHECKING:
         result_set = data["result_set"]
@@ -479,7 +493,7 @@ async def list_all_share_lock_events(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
-# /Position/{account_address}/StraightBond/Lock
+# GET: /Position/{account_address}/StraightBond/Lock
 @router.get(
     "/{account_address}/StraightBond/Lock",
     summary="StraightBond Token Locked Position",
@@ -494,8 +508,15 @@ async def list_all_straight_bond_locked_position(
         ListAllLock(TokenType.IbetStraightBond, BondToken, IDXBondToken)
     ),
 ):
-    """
-    [StraightBond]Returns a list of locked positions.
+    """List straight bond token locks for an account with a positive locked quantity.
+
+    `token_address_list` restricts tokens and `lock_address` restricts the locking address.
+    `include_token_details=true` includes token attributes with each result.
+    `result_set.total` counts account locks after the token restriction; `count` also applies the lock-address filter, before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
     """
     if TYPE_CHECKING:
         result_set = data["result_set"]
@@ -524,7 +545,7 @@ async def list_all_straight_bond_locked_position(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
-# /Position/{account_address}/StraightBond/Lock/Event
+# GET: /Position/{account_address}/StraightBond/Lock/Event
 @router.get(
     "/{account_address}/StraightBond/Lock/Event",
     summary="StraightBond Token Lock Events",
@@ -539,8 +560,15 @@ async def list_all_straight_bond_lock_events(
         ListAllLockEvent(TokenType.IbetStraightBond, BondToken, IDXBondToken)
     ),
 ):
-    """
-    [StraightBond]Returns a list of lock events.
+    """List straight bond token lock and unlock history for an account.
+
+    `category` selects lock or unlock events; omitting it selects both. Other filters, sorting, and pagination apply to the combined history.
+    `include_token_details=true` includes token attributes with each result.
+    `result_set.total` counts lock and unlock records after the token-address restriction across accounts; `count` counts matches for this account and the remaining filters before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
     """
     if TYPE_CHECKING:
         result_set = data["result_set"]

@@ -78,9 +78,7 @@ async_web3 = AsyncWeb3Wrapper()
 router = APIRouter(prefix="/Eth", tags=["eth_rpc"])
 
 
-# ------------------------------
-# JSON-RPC
-# ------------------------------
+# POST: /Eth/RPC
 @router.post(
     "/RPC",
     summary="Raw JSON-RPC endpoint",
@@ -89,8 +87,14 @@ router = APIRouter(prefix="/Eth", tags=["eth_rpc"])
     responses=get_routers_responses(InvalidParameterError, ServiceUnavailable),
 )
 async def ethereum_json_rpc(async_session: DBAsyncSession, data: JsonRPCRequest):
-    """
-    Executes ethereum JSON-RPC with given request body.
+    """Execute a JSON-RPC method with the supplied parameters.
+
+    `data` contains the complete JSON-RPC response, including `jsonrpc="2.0"` and `id=1`.
+    Check `data.error` as well as the HTTP status: a node-reported RPC error can be returned with HTTP 200.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 503 `ServiceUnavailable` (code 503): no synchronized node is available or the node cannot be contacted.
     """
     node: Node | None = (
         await async_session.scalars(
@@ -124,9 +128,7 @@ async def ethereum_json_rpc(async_session: DBAsyncSession, data: JsonRPCRequest)
     return json_response({**SuccessResponse.default(), "data": res_data.json()})
 
 
-# ------------------------------
-# nonce取得
-# ------------------------------
+# GET: /Eth/TransactionCount/{eth_address}
 @router.get(
     "/TransactionCount/{eth_address}",
     summary="Transaction count for the specified eth_address",
@@ -139,8 +141,12 @@ async def get_transaction_count(
     eth_address: Annotated[EthereumAddress, Path(description="ethereum address")],
     query: Annotated[GetTransactionCountQuery, Query()],
 ):
-    """
-    Returns nonce counts of given ethereum address.
+    """Retrieve an account's nonce together with the node gas price and configured chain ID.
+
+    `block_identifier` selects the block state used for the nonce lookup. Use the returned values when preparing a transaction for signing.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the address or query is invalid.
     """
     try:
         eth_address = to_checksum_address(eth_address)
@@ -170,9 +176,7 @@ async def get_transaction_count(
     return json_response({**SuccessResponse.default(), "data": eth_info})
 
 
-# ------------------------------
-# sendRawTransaction
-# ------------------------------
+# POST: /Eth/SendRawTransaction
 @router.post(
     "/SendRawTransaction",
     summary="Send signed transaction",
@@ -184,8 +188,24 @@ async def get_transaction_count(
 async def send_raw_transaction(
     async_session: DBAsyncSession, data: SendRawTransactionRequest
 ):
-    """
-    Sends raw transaction.
+    """Submit signed transactions in request order and wait for their receipts.
+
+    The target contract must be permitted by this service, such as a registered token or a shared contract returned by `/NodeInfo`.
+    Each result has a one-based `id` corresponding to the input position. Check every result: one transaction can fail while others succeed.
+
+    Per-transaction `status` values:
+    - `0`: the transaction could not be submitted or completed successfully. A hash may still be returned, so this status alone does not prove that nothing was submitted.
+    - `1`: a successful receipt was received.
+    - `2`: no receipt was received before the timeout and execution is not yet confirmed. Check the returned hash with `/Eth/WaitForTransactionReceipt`.
+    - `3`: the node rejected the nonce as too low.
+    - `4`: the transaction is already known to the node.
+
+    A hash is returned when submission succeeded. Contract reverts may include `error_code` and `error_msg`; these are null if the reason cannot be determined.
+    Use `/Eth/WaitForTransactionReceipt` to check a submitted transaction later.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 400 `SuspendedTokenError` (code 20): a listed target token is suspended; the request is rejected before submitting any transaction.
     """
     raw_tx_hex_list = data.raw_tx_hex_list
 
@@ -402,9 +422,7 @@ async def send_raw_transaction(
     return json_response({**SuccessResponse.default(), "data": result})
 
 
-# ------------------------------
-# sendRawTransaction (No Wait)
-# ------------------------------
+# POST: /Eth/SendRawTransactionNoWait
 @router.post(
     "/SendRawTransactionNoWait",
     summary="Send signed transaction",
@@ -416,8 +434,19 @@ async def send_raw_transaction(
 async def send_raw_transaction_no_wait(
     async_session: DBAsyncSession, data: SendRawTransactionRequest
 ):
-    """
-    Sends raw transaction without waiting for transaction receipt.
+    """Submit signed transactions in request order without waiting for receipts.
+
+    The target contract must be permitted by this service, such as a registered token or a shared contract returned by `/NodeInfo`.
+    Each result has a one-based `id` corresponding to the input position. Check every result: one submission can fail while others succeed.
+    `status=1` means the node accepted the transaction, not that execution succeeded.
+    `status=0` indicates decoding, permission, or submission failure; `3` means the nonce is too low, and `4` means the transaction is already known.
+    A transaction hash may be omitted or null on failure.
+
+    Use `/Eth/WaitForTransactionReceipt` with a returned hash to check execution.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 400 `SuspendedTokenError` (code 20): a listed target token is suspended; the request is rejected before submitting any transaction.
     """
     raw_tx_hex_list = data.raw_tx_hex_list
 
@@ -571,9 +600,7 @@ async def send_raw_transaction_no_wait(
     return json_response({**SuccessResponse.default(), "data": result})
 
 
-# ------------------------------
-# waitForTransactionReceipt
-# ------------------------------
+# GET: /Eth/WaitForTransactionReceipt
 @router.get(
     "/WaitForTransactionReceipt",
     summary="Wait for Transaction Receipt",
@@ -585,8 +612,13 @@ async def send_raw_transaction_no_wait(
 async def wait_for_transaction_receipt(
     query: Annotated[WaitForTransactionReceiptQuery, Query()],
 ):
-    """
-    Waits for transaction receipt returned.
+    """Wait up to `timeout` seconds for a submitted transaction's receipt.
+
+    `status=1` indicates successful execution. A mined revert returns HTTP 200 with `status=0` and optional contract error details, which are null if the reason cannot be determined.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
+    - 404 `DataNotExistsError` (code 30): no receipt is obtained before the timeout. This does not establish that the transaction failed; clients may retry.
     """
     transaction_hash = query.transaction_hash
     timeout = query.timeout

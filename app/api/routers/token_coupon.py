@@ -59,6 +59,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/Token/Coupon", tags=["token_info"])
 
 
+# GET: /Token/Coupon
 @router.get(
     "",
     summary="Token detail list of Coupon tokens",
@@ -71,8 +72,14 @@ async def list_all_coupon_tokens(
     req: Request,
     request_query: Annotated[ListAllCouponTokensQuery, Query()],
 ):
-    """
-    [Coupon]Returns a detail list of tokens.
+    """List coupon token details for public tokens registered with this service.
+
+    Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+    `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters (after any `address_list` restriction).
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
+    - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
     """
     if config.COUPON_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)
@@ -178,6 +185,7 @@ async def list_all_coupon_tokens(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# GET: /Token/Coupon/Addresses
 @router.get(
     "/Addresses",
     summary="List of Coupon token address",
@@ -190,8 +198,14 @@ async def list_all_coupon_token_addresses(
     req: Request,
     request_query: Annotated[CouponTokensQuery, Query()],
 ):
-    """
-    [Coupon]Returns a list of token addresses.
+    """List coupon token addresses for public tokens registered with this service.
+
+    Filters and sorting are applied before `offset` and `limit`. No matches produces an empty list.
+    `result_set.count` is the number of matches before pagination; `total` is the number before attribute filters.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
+    - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
     """
     if config.COUPON_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)
@@ -291,6 +305,7 @@ async def list_all_coupon_token_addresses(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# GET: /Token/Coupon/{token_address}
 @router.get(
     "/{token_address}",
     summary="Coupon token details",
@@ -305,8 +320,15 @@ async def retrieve_coupon_token(
     req: Request,
     token_address: Annotated[EthereumAddress, Path(description="Token address")],
 ):
-    """
-    [Coupon]Returns the details of the token.
+    """Retrieve coupon token attributes for a token registered with this service.
+
+    Private listings are also eligible. The address must identify the expected token type in the configured TokenList contract.
+    Returned attributes may lag behind recent on-chain changes.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the token address is invalid.
+    - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
+    - 404 `DataNotExistsError` (code 30): the token is not registered with this service, has a different token type, or its details cannot be retrieved.
     """
     if config.COUPON_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)
