@@ -19,7 +19,7 @@ SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import AsyncIterator
 from datetime import timezone
-from typing import TYPE_CHECKING, Annotated, Optional, Sequence
+from typing import TYPE_CHECKING, Annotated, Any, Optional, Sequence
 
 from fastapi import APIRouter, Path, Query
 from fastapi.responses import StreamingResponse
@@ -97,17 +97,41 @@ _TRANSFER_HISTORY_TYPE = Annotated[
     Field(discriminator="source_event"),
 ]
 _TRANSFER_HISTORY_BATCH_ADAPTER = TypeAdapter(list[_TRANSFER_HISTORY_TYPE])
+_TRANSFER_HISTORY_COLUMNS = (
+    IDXTransfer.transaction_hash,
+    IDXTransfer.token_address,
+    IDXTransfer.from_address,
+    IDXTransfer.to_address,
+    IDXTransfer.value,
+    IDXTransfer.source_event,
+    IDXTransfer.data,
+    IDXTransfer.message,
+    IDXTransfer.created,
+)
 
 
 async def _stream_transfer_history_response(
     async_session: DBAsyncSession,
-    stmt: Select[tuple[IDXTransfer]],
+    stmt: Select[tuple[Any, ...]],
 ) -> AsyncIterator[bytes]:
     """Stream validated transfer records as comma-separated JSON chunks."""
-    result = await async_session.stream_scalars(stmt.execution_options(yield_per=10000))
+    result = await async_session.stream(stmt.execution_options(yield_per=10000))
     async for partition in result.partitions(10000):
         transfer_data = _TRANSFER_HISTORY_BATCH_ADAPTER.validate_python(
-            [transfer_event.json() for transfer_event in partition]
+            [
+                {
+                    "transaction_hash": row.transaction_hash,
+                    "token_address": row.token_address,
+                    "from_address": row.from_address,
+                    "to_address": row.to_address,
+                    "value": row.value,
+                    "source_event": row.source_event,
+                    "data": row.data,
+                    "message": row.message,
+                    "created": IDXTransfer.format_timestamp(row.created),
+                }
+                for row in partition
+            ]
         )
         yield _TRANSFER_HISTORY_BATCH_ADAPTER.dump_json(transfer_data)[1:-1]
 
@@ -1139,7 +1163,12 @@ async def list_all_transfer_histories(
                 limit=request_query.limit,
             ),
             item_field="transfer_history",
-            item_chunks=_stream_transfer_history_response(async_session, stmt),
+            item_chunks=_stream_transfer_history_response(
+                async_session,
+                stmt.with_only_columns(
+                    *_TRANSFER_HISTORY_COLUMNS, maintain_column_froms=True
+                ),
+            ),
         ),
         media_type="application/json",
     )
@@ -1250,7 +1279,12 @@ async def list_token_transfer_histories(
                 limit=request_query.limit,
             ),
             item_field="transfer_history",
-            item_chunks=_stream_transfer_history_response(async_session, stmt),
+            item_chunks=_stream_transfer_history_response(
+                async_session,
+                stmt.with_only_columns(
+                    *_TRANSFER_HISTORY_COLUMNS, maintain_column_froms=True
+                ),
+            ),
         ),
         media_type="application/json",
     )
@@ -1396,7 +1430,12 @@ async def search_transfer_histories(
                 limit=data.limit,
             ),
             item_field="transfer_history",
-            item_chunks=_stream_transfer_history_response(async_session, stmt),
+            item_chunks=_stream_transfer_history_response(
+                async_session,
+                stmt.with_only_columns(
+                    *_TRANSFER_HISTORY_COLUMNS, maintain_column_froms=True
+                ),
+            ),
         ),
         media_type="application/json",
     )
