@@ -17,7 +17,7 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
-from datetime import timezone
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Annotated, Optional, Sequence
 
 from fastapi import APIRouter, Path, Query
@@ -36,6 +36,7 @@ from app.model.db import (
     IDXPosition,
     IDXTransfer,
     IDXTransferApproval,
+    IDXTransferSourceEventType,
     Listing,
     TokenHolder as TokenHolderModel,
     TokenHolderBatchStatus,
@@ -91,6 +92,43 @@ LOG = log.get_logger()
 async_web3 = AsyncWeb3Wrapper()
 
 router = APIRouter(prefix="", tags=["token_info"])
+
+_TRANSFER_HISTORY_RESPONSE_COLUMNS = (
+    IDXTransfer.transaction_hash,
+    IDXTransfer.token_address,
+    IDXTransfer.from_address,
+    IDXTransfer.to_address,
+    IDXTransfer.value,
+    IDXTransfer.source_event,
+    IDXTransfer.data,
+    IDXTransfer.message,
+    IDXTransfer.created,
+)
+
+
+def _serialize_transfer_history(
+    transaction_hash: str | None,
+    token_address: str | None,
+    from_address: str | None,
+    to_address: str | None,
+    value: int | None,
+    source_event: IDXTransferSourceEventType,
+    data: dict[str, object] | None,
+    message: str | None,
+    created: datetime,
+) -> dict[str, object]:
+    assert created is not None
+    return {
+        "transaction_hash": transaction_hash,
+        "token_address": token_address,
+        "from_address": from_address,
+        "to_address": to_address,
+        "value": value,
+        "source_event": source_event,
+        "data": data,
+        "message": message,
+        "created": IDXTransfer.format_timestamp(created),
+    }
 
 
 # GET: /Token/{token_address}/Status
@@ -1045,7 +1083,7 @@ async def list_all_transfer_histories(
     """
 
     # Base query
-    stmt = select(IDXTransfer)
+    stmt = select(*_TRANSFER_HISTORY_RESPONSE_COLUMNS).select_from(IDXTransfer)
     if request_query.account_tag is not None:
         from_address_tag = aliased(AccountTag)
         to_address_tag = aliased(AccountTag)
@@ -1111,9 +1149,9 @@ async def list_all_transfer_histories(
     if request_query.limit is not None:
         stmt = stmt.limit(request_query.limit)
 
-    transfer_history: Sequence[IDXTransfer] = (await async_session.scalars(stmt)).all()
+    transfer_history = (await async_session.execute(stmt)).tuples().all()
 
-    resp_data = [transfer_event.json() for transfer_event in transfer_history]
+    resp_data = [_serialize_transfer_history(*row) for row in transfer_history]
     data = {
         "result_set": {
             "count": count,
@@ -1128,17 +1166,24 @@ async def list_all_transfer_histories(
         type_checked_transfer_history: list[
             TransferHistorySchema | TransferWithMessageSchema
         ] = []
-        for transfer_event in transfer_history:
-            source_event = TransferSourceEvent(transfer_event.source_event)
-            data_value = transfer_event.data
+        for (
+            transaction_hash,
+            token_address_value,
+            from_address_value,
+            to_address_value,
+            value,
+            source_event_value,
+            data_value,
+            message_value,
+            created_value,
+        ) in transfer_history:
+            source_event = TransferSourceEvent(source_event_value)
             # TODO: Migrate transfer.transaction_hash/token_address/from_address/to_address/value/created to NOT NULL and update ORM typing.
-            assert transfer_event.transaction_hash is not None
-            assert transfer_event.token_address is not None
-            assert transfer_event.from_address is not None
-            assert transfer_event.to_address is not None
-            assert transfer_event.value is not None
-            assert transfer_event.created is not None
-            message_value = transfer_event.message
+            assert transaction_hash is not None
+            assert token_address_value is not None
+            assert from_address_value is not None
+            assert to_address_value is not None
+            assert value is not None
             # TODO: Once (source_event, message) constraints are enforced in DB schema and ORM typing, remove this runtime guard.
             match message_value:
                 case "garnishment" | "inheritance" | "force_unlock" | "ibet_wst_bridge":
@@ -1151,13 +1196,13 @@ async def list_all_transfer_histories(
             ):
                 type_checked_transfer_history.append(
                     TransferHistorySchema(
-                        transaction_hash=transfer_event.transaction_hash,
-                        token_address=transfer_event.token_address,
-                        from_address=transfer_event.from_address,
-                        to_address=transfer_event.to_address,
-                        value=transfer_event.value,
+                        transaction_hash=transaction_hash,
+                        token_address=token_address_value,
+                        from_address=from_address_value,
+                        to_address=to_address_value,
+                        value=value,
                         message=message,
-                        created=IDXTransfer.format_timestamp(transfer_event.created),
+                        created=IDXTransfer.format_timestamp(created_value),
                         source_event=source_event,
                         data=None,
                     )
@@ -1190,13 +1235,13 @@ async def list_all_transfer_histories(
                     transfer_data = {}
                 type_checked_transfer_history.append(
                     TransferWithMessageSchema(
-                        transaction_hash=transfer_event.transaction_hash,
-                        token_address=transfer_event.token_address,
-                        from_address=transfer_event.from_address,
-                        to_address=transfer_event.to_address,
-                        value=transfer_event.value,
+                        transaction_hash=transaction_hash,
+                        token_address=token_address_value,
+                        from_address=from_address_value,
+                        to_address=to_address_value,
+                        value=value,
                         message=message,
-                        created=IDXTransfer.format_timestamp(transfer_event.created),
+                        created=IDXTransfer.format_timestamp(created_value),
                         source_event=source_event,
                         data=transfer_data,
                     )
@@ -1249,7 +1294,11 @@ async def list_token_transfer_histories(
         raise DataNotExistsError("token_address: %s" % token_address)
 
     # Base query
-    stmt = select(IDXTransfer).where(IDXTransfer.token_address == token_address)
+    stmt = (
+        select(*_TRANSFER_HISTORY_RESPONSE_COLUMNS)
+        .select_from(IDXTransfer)
+        .where(IDXTransfer.token_address == token_address)
+    )
 
     # Filter
     if request_query.account_tag is not None:
@@ -1312,9 +1361,9 @@ async def list_token_transfer_histories(
     if request_query.limit is not None:
         stmt = stmt.limit(request_query.limit)
 
-    transfer_history: Sequence[IDXTransfer] = (await async_session.scalars(stmt)).all()
+    transfer_history = (await async_session.execute(stmt)).tuples().all()
 
-    resp_data = [transfer_event.json() for transfer_event in transfer_history]
+    resp_data = [_serialize_transfer_history(*row) for row in transfer_history]
     data = {
         "result_set": {
             "count": count,
@@ -1329,15 +1378,18 @@ async def list_token_transfer_histories(
         type_checked_transfer_history: list[
             TransferHistorySchema | TransferWithMessageSchema
         ] = []
-        for transfer_event in transfer_history:
-            source_event = TransferSourceEvent(transfer_event.source_event)
-            transaction_hash = transfer_event.transaction_hash
-            token_address_value = transfer_event.token_address
-            from_address_value = transfer_event.from_address
-            to_address_value = transfer_event.to_address
-            value = transfer_event.value
-            message_value = transfer_event.message
-            data_value = transfer_event.data
+        for (
+            transaction_hash,
+            token_address_value,
+            from_address_value,
+            to_address_value,
+            value,
+            source_event_value,
+            data_value,
+            message_value,
+            created_value,
+        ) in transfer_history:
+            source_event = TransferSourceEvent(source_event_value)
             # TODO: Migrate transfer.transaction_hash/token_address/from_address/
             # to_address/value to NOT NULL and update ORM typing.
             assert transaction_hash is not None
@@ -1345,8 +1397,7 @@ async def list_token_transfer_histories(
             assert from_address_value is not None
             assert to_address_value is not None
             assert value is not None
-            assert transfer_event.created is not None
-            created = IDXTransfer.format_timestamp(transfer_event.created)
+            created = IDXTransfer.format_timestamp(created_value)
             # TODO: Once (source_event, message) constraints are enforced in DB schema and ORM typing, remove this runtime guard.
             match message_value:
                 case "garnishment" | "inheritance" | "force_unlock" | "ibet_wst_bridge":
@@ -1461,7 +1512,11 @@ async def search_transfer_histories(
         raise DataNotExistsError("token_address: %s" % token_address)
 
     # 移転履歴取得
-    stmt = select(IDXTransfer).where(IDXTransfer.token_address == token_address)
+    stmt = (
+        select(*_TRANSFER_HISTORY_RESPONSE_COLUMNS)
+        .select_from(IDXTransfer)
+        .where(IDXTransfer.token_address == token_address)
+    )
     if len(data.account_address_list) > 0:
         stmt = stmt.where(
             or_(
@@ -1557,9 +1612,9 @@ async def search_transfer_histories(
         stmt = stmt.offset(data.offset)
     if data.limit is not None:
         stmt = stmt.limit(data.limit)
-    transfer_history: Sequence[IDXTransfer] = (await async_session.scalars(stmt)).all()
+    transfer_history = (await async_session.execute(stmt)).tuples().all()
 
-    resp_data = [transfer_event.json() for transfer_event in transfer_history]
+    resp_data = [_serialize_transfer_history(*row) for row in transfer_history]
     resp_body = {
         "result_set": {
             "count": count,
@@ -1574,15 +1629,18 @@ async def search_transfer_histories(
         type_checked_transfer_history: list[
             TransferHistorySchema | TransferWithMessageSchema
         ] = []
-        for transfer_event in transfer_history:
-            source_event = TransferSourceEvent(transfer_event.source_event)
-            transaction_hash = transfer_event.transaction_hash
-            token_address_value = transfer_event.token_address
-            from_address_value = transfer_event.from_address
-            to_address_value = transfer_event.to_address
-            value = transfer_event.value
-            message_value = transfer_event.message
-            data_value = transfer_event.data
+        for (
+            transaction_hash,
+            token_address_value,
+            from_address_value,
+            to_address_value,
+            value,
+            source_event_value,
+            data_value,
+            message_value,
+            created_value,
+        ) in transfer_history:
+            source_event = TransferSourceEvent(source_event_value)
             # TODO: Migrate transfer.transaction_hash/token_address/from_address/
             # to_address/value to NOT NULL and update ORM typing.
             assert transaction_hash is not None
@@ -1590,8 +1648,7 @@ async def search_transfer_histories(
             assert from_address_value is not None
             assert to_address_value is not None
             assert value is not None
-            assert transfer_event.created is not None
-            created = IDXTransfer.format_timestamp(transfer_event.created)
+            created = IDXTransfer.format_timestamp(created_value)
             # TODO: Once (source_event, message) constraints are enforced in DB schema and ORM typing, remove this runtime guard.
             match message_value:
                 case "garnishment" | "inheritance" | "force_unlock" | "ibet_wst_bridge":

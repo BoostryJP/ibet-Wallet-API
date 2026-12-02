@@ -10767,9 +10767,17 @@ components:
           $ref: '#/components/schemas/ResultSet'
         transfer_history:
           items:
-            anyOf:
+            oneOf:
               - $ref: '#/components/schemas/TransferHistory'
               - $ref: '#/components/schemas/TransferWithMessage'
+            discriminator:
+              propertyName: source_event
+              mapping:
+                ForceChangeLockedAccount: '#/components/schemas/TransferWithMessage'
+                ForceUnlock: '#/components/schemas/TransferWithMessage'
+                Reallocation: '#/components/schemas/TransferHistory'
+                Transfer: '#/components/schemas/TransferHistory'
+                Unlock: '#/components/schemas/TransferWithMessage'
           type: array
           title: Transfer History
           description: Transfer history
