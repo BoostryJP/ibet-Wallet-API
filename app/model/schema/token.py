@@ -19,7 +19,7 @@ SPDX-License-Identifier: Apache-2.0
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Literal, Optional, TypeAlias, TypedDict
+from typing import Literal, Optional, TypeAlias, TypedDict
 
 from pydantic import UUID4, BaseModel, Field, StrictStr
 
@@ -466,12 +466,9 @@ class TransferWithMessage(TransferHistoryBase):
 
 class TransferHistoriesResponse(BaseModel):
     result_set: ResultSet
-    transfer_history: list[
-        Annotated[
-            TransferHistory | TransferWithMessage,
-            Field(discriminator="source_event"),
-        ]
-    ] = Field(description="Transfer history")
+    transfer_history: list[TransferHistory | TransferWithMessage] = Field(
+        description="Transfer history"
+    )
 
 
 class TransferApprovalHistory(BaseModel):
