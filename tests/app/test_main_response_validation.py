@@ -29,6 +29,52 @@ class _ResponseValidationSample(BaseModel):
     value: int
 
 
+class TestGZipMiddleware:
+    @staticmethod
+    def _register_route(path: str) -> None:
+        async def endpoint() -> dict[str, str]:
+            return {"value": "x" * 2000}
+
+        app.add_api_route(path, endpoint, methods=["GET"])
+
+    @staticmethod
+    def _remove_route(path: str) -> None:
+        app.router.routes = [
+            route
+            for route in app.router.routes
+            if not (
+                isinstance(route, APIRoute)
+                and route.path == path
+                and route.name == "endpoint"
+            )
+        ]
+
+    def test_compresses_large_response_when_gzip_is_accepted(self, client: TestClient):
+        path = "/__test__/gzip"
+        self._register_route(path)
+        try:
+            response = client.get(path, headers={"Accept-Encoding": "gzip"})
+        finally:
+            self._remove_route(path)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.headers["Content-Encoding"] == "gzip"
+        assert "Accept-Encoding" in response.headers["Vary"]
+        assert response.json() == {"value": "x" * 2000}
+
+    def test_does_not_compress_when_gzip_is_not_accepted(self, client: TestClient):
+        path = "/__test__/gzip-identity"
+        self._register_route(path)
+        try:
+            response = client.get(path, headers={"Accept-Encoding": "identity"})
+        finally:
+            self._remove_route(path)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert "Content-Encoding" not in response.headers
+        assert response.json() == {"value": "x" * 2000}
+
+
 class TestResponseValidationExceptionHandler:
     @staticmethod
     def _register_route(path: str, status_code: int) -> None:
