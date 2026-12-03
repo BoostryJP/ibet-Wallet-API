@@ -17,10 +17,17 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
+from functools import lru_cache
 from typing import Any
 
 from pydantic_core.core_schema import ValidatorFunctionWrapHandler
 from web3 import Web3
+
+
+@lru_cache(maxsize=4096)
+def _is_ethereum_address(value: str) -> bool:
+    """Validate repeated addresses without growing the cache indefinitely."""
+    return Web3.is_address(value)
 
 
 def ethereum_address_validator(value: Any, handler: ValidatorFunctionWrapHandler):
@@ -28,6 +35,6 @@ def ethereum_address_validator(value: Any, handler: ValidatorFunctionWrapHandler
     if value is not None:
         if not isinstance(value, str):
             raise ValueError("Value must be of string")
-        if not Web3.is_address(value):
+        if not _is_ethereum_address(value):
             raise ValueError("Invalid ethereum address")
     return handler(value)
