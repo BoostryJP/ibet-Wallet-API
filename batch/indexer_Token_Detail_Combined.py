@@ -23,7 +23,10 @@ import time
 from dataclasses import dataclass
 from typing import Protocol
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from app import config
+from app.errors import ServiceUnavailable
 from batch import free_malloc, log
 from batch.sub_indexers.indexer_Token_Detail import (
     Processor as TokenDetailProcessor,
@@ -64,6 +67,14 @@ async def run_processor(scheduled: ScheduledProcessor):
         with log.parent_process(process_name):
             await scheduled.processor.process()
             child_logger.debug("Processed")
+    except ServiceUnavailable:
+        with log.parent_process(process_name):
+            child_logger.notice("An external service was unavailable")
+    except SQLAlchemyError as sa_err:
+        with log.parent_process(process_name):
+            child_logger.error(
+                f"A database error has occurred: code={sa_err.code}\n{sa_err}"
+            )
     except Exception:
         with log.parent_process(process_name):
             child_logger.exception("An exception occurred during processing")
