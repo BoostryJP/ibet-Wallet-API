@@ -232,8 +232,10 @@ class TestProcessorSendMail:
             and record.message == "Could not send email: id=1"
         ]
         assert 1 == len(error_logs)
-        assert error_logs[0].exc_info is not None
-        assert SMTPException is error_logs[0].exc_info[0]
+
+        exc_info = error_logs[0].exc_info
+        assert isinstance(exc_info, tuple)
+        assert SMTPException is exc_info[0]
 
         assert 1 == caplog.record_tuples.count((LOG.name, logging.INFO, "Process end"))
 
