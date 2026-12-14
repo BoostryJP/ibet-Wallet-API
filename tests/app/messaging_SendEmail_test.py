@@ -75,6 +75,8 @@ class TestSendEmail:
         assert mail.subject == "Test email"
         assert mail.text_content == ""
         assert mail.html_content == ""
+        assert mail.file_name is None
+        assert mail.file_content is None
 
     # Normal_1_3
     # file is attached
