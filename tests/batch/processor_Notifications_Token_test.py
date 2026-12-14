@@ -2690,12 +2690,14 @@ class TestWatchChangeToRedeemed:
 
     # <Normal_1>
     # Initial Sync
+    @pytest.mark.parametrize("has_empty_checkpoint", [False, True])
     async def test_normal_1(
         self,
         watcher_factory: WatcherFactory,
         async_session: AsyncSession,
         shared_contract: SharedContract,
         mocked_company_list: list[dict[str, Any]],
+        has_empty_checkpoint: bool,
     ):
         watcher = watcher_factory("WatchChangeToRedeemed")
         exchange_contract = shared_contract["IbetSecurityTokenEscrow"]
@@ -2716,6 +2718,15 @@ class TestWatchChangeToRedeemed:
         idx_token_list_item.owner_address = self.issuer["account_address"]
         idx_token_list_item.token_template = "IbetStraightBond"
         async_session.add(idx_token_list_item)
+
+        # Treat a checkpoint with a NULL block number as unsynchronized.
+        if has_empty_checkpoint:
+            checkpoint = NotificationBlockNumber()
+            checkpoint.notification_type = NotificationType.CHANGE_TO_REDEEMED
+            checkpoint.contract_address = token.address
+            checkpoint.latest_block_number = None
+            async_session.add(checkpoint)
+
         await async_session.commit()
 
         # Run target process
@@ -2736,6 +2747,7 @@ class TestWatchChangeToRedeemed:
         ).first()
         assert _notification is None
 
+        # The watcher updates the checkpoint in a separate database session.
         _notification_block_number = (
             await async_session.scalars(
                 select(NotificationBlockNumber)
@@ -2746,6 +2758,7 @@ class TestWatchChangeToRedeemed:
                         NotificationBlockNumber.contract_address == token.address,
                     )
                 )
+                .execution_options(populate_existing=True)
                 .limit(1)
             )
         ).first()

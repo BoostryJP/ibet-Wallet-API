@@ -222,10 +222,13 @@ def shared_contract(
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def async_db_engine() -> AsyncGenerator[AsyncEngine, None]:
     """Create DB tables before tests and drop them after tests."""
+
+    # NOTE: MySQL not support SEQ, so skip creating it
     if async_engine.name != "mysql":
-        # NOTE: MySQL not support SEQ, so skip creating it
+        notification_id_seq = Notification.notification_id_seq
+        assert notification_id_seq is not None
         async with async_engine.begin() as conn:
-            await conn.run_sync(Notification.notification_id_seq.create)
+            await conn.run_sync(notification_id_seq.create)
 
     async with async_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -298,9 +301,11 @@ def db_engine() -> Generator[Engine, None, None]:
     """Create DB tables before tests and drop them after tests."""
     from app.model.db.base import Base
 
+    # NOTE: MySQL not support SEQ, so skip creating it
     if engine.name != "mysql":
-        # NOTE:MySQLの場合はSEQ機能が利用できない
-        Notification.notification_id_seq.create(bind=engine)
+        notification_id_seq = Notification.notification_id_seq
+        assert notification_id_seq is not None
+        notification_id_seq.create(bind=engine)
 
     Base.metadata.create_all(engine)
 

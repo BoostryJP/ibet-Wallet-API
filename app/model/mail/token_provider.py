@@ -19,6 +19,7 @@ SPDX-License-Identifier: Apache-2.0
 
 import abc
 import time
+from typing import ClassVar
 
 import requests
 from pydantic import BaseModel, ValidationError
@@ -57,8 +58,9 @@ class MicrosoftTokenProvider(TokenProvider):
     using a Refresh Token.
     """
 
-    _access_token: str | None = None
-    _token_expiry: float = 0.0
+    # Share cached credentials across provider instances.
+    _access_token: ClassVar[str | None] = None
+    _token_expiry: ClassVar[float] = 0.0
 
     def get_access_token(self) -> str:
         # Return cached token if valid (with 60 seconds safety buffer)

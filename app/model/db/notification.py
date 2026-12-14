@@ -20,7 +20,7 @@ SPDX-License-Identifier: Apache-2.0
 import sys
 from datetime import datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from sqlalchemy import (
     JSON,
@@ -50,6 +50,7 @@ class Notification(Base):
     # レコードID
     if engine.name == "mysql":
         # NOTE:MySQLの場合はSEQ機能が利用できない
+        notification_id_seq: ClassVar[Sequence | None] = None
         id: Mapped[int | None] = mapped_column(BigInteger, autoincrement=True)
     else:
         # レコードIDのシーケンス
@@ -129,7 +130,7 @@ class Notification(Base):
 
     if engine.name == "mysql":
         # NOTE:MySQLではDatetime型で小数秒桁を指定しない場合、整数秒しか保存されない
-        created: Mapped[datetime] = mapped_column(  # pyrefly: ignore [missing-override-decorator]
+        created: Mapped[datetime] = mapped_column(
             MySQLDATETIME(fsp=6), default=naive_utcnow, index=True
         )
     else:
@@ -222,7 +223,7 @@ class NotificationBlockNumber(Base):
     # contract address
     contract_address = mapped_column(String(42), primary_key=True)
     # latest blockNumber
-    latest_block_number = mapped_column(BigInteger)
+    latest_block_number: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class NotificationAttributeValue(Base):

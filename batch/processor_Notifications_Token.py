@@ -256,7 +256,7 @@ class EventWatcher:
         notification_type: str,
         latest_block_number: int,
         skip_past_data_on_initial_sync: bool,
-    ):
+    ) -> int:
         """Get latest synchronized blockNumber"""
         notification_block_number: NotificationBlockNumber | None = (
             await db_session.scalars(
@@ -266,12 +266,15 @@ class EventWatcher:
                 .limit(1)
             )
         ).first()
-        if notification_block_number is None:
-            if skip_past_data_on_initial_sync is True:
-                return latest_block_number - 1
-            return -1
-        else:
-            return notification_block_number.latest_block_number
+        if notification_block_number is not None:
+            synchronized_block_number = notification_block_number.latest_block_number
+            if synchronized_block_number is not None:
+                return synchronized_block_number
+
+        # Treat a NULL checkpoint like a token that has never been synchronized.
+        if skip_past_data_on_initial_sync:
+            return latest_block_number - 1
+        return -1
 
     @staticmethod
     async def __set_synchronized_block_number(

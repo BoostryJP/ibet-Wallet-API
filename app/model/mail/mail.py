@@ -68,6 +68,11 @@ class Mail:
         self.sender_email = SMTP_SENDER_EMAIL
         self.to_email = to_email
 
+        # Initialize settings for both transports before applying mode-specific values.
+        self.server_host: str | None = None
+        self.server_port: str | None = None
+        self.sender_password: str | None = None
+        self.aws_region_name: str | None = None
         if SMTP_METHOD == 0:  # SMTP server
             if SMTP_SERVER_HOST is None or SMTP_SERVER_PORT is None:
                 raise RuntimeError("SMTP server host or port is not set.")
@@ -75,8 +80,6 @@ class Mail:
             self.server_port = SMTP_SERVER_PORT
             if SMTP_AUTH_METHOD == 0:  # PASSWORD
                 self.sender_password = SMTP_SENDER_PASSWORD
-            elif SMTP_AUTH_METHOD == 1:  # XOAUTH2
-                pass
         elif SMTP_METHOD == 1:  # Amazon SES
             self.aws_region_name = AWS_SES_REGION_NAME
         self.msg = MIMEMultipart("alternative", policy=SMTP_POLICY)
@@ -103,6 +106,9 @@ class Mail:
 
     def send_mail(self):
         if SMTP_METHOD == 0:  # SMTP server
+            if self.server_host is None or self.server_port is None:
+                raise RuntimeError("SMTP server host or port is not set.")
+
             # Initialize a new smtp client
             if SMTP_SERVER_ENCRYPTION_METHOD == 0:  # STARTTLS
                 smtp_client = smtplib.SMTP(
