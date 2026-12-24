@@ -17,13 +17,37 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
+from collections.abc import Callable
 from enum import StrEnum
+from typing import override
 
-from sqlalchemy import BigInteger, Enum, LargeBinary, String, Text
+from sqlalchemy import BigInteger, Enum, LargeBinary, String, Text, func
 from sqlalchemy.dialects.mysql import LONGBLOB
+from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
 from app.model.db.base import Base, enum_values
+
+
+class _MySQLAttachmentBlob(LONGBLOB):
+    @override
+    def bind_expression(self, bindvalue: BindParameter[bytes]) -> ColumnElement[bytes]:
+        return func.unhex(bindvalue, type_=self)
+
+    @override
+    def bind_processor(self, dialect: Dialect) -> Callable[..., str | None]:
+        def process(value: bytes | None) -> str | None:
+            return value.hex() if value is not None else None
+
+        return process
+
+    @override
+    def literal_processor(self, dialect: Dialect) -> Callable[..., str]:
+        def process(value: bytes) -> str:
+            return f"'{value.hex()}'"
+
+        return process
 
 
 class MailStatus(StrEnum):
@@ -65,7 +89,7 @@ class Mail(Base):
     file_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # file content
     file_content: Mapped[bytes | None] = mapped_column(
-        LargeBinary().with_variant(LONGBLOB, "mysql"), nullable=True
+        LargeBinary().with_variant(_MySQLAttachmentBlob(), "mysql"), nullable=True
     )
 
 

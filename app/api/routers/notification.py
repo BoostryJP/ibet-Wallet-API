@@ -55,6 +55,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/Notifications", tags=["user_notification"])
 
 
+# GET: /Notifications
 @router.get(
     "",
     summary="Notification List",
@@ -66,8 +67,13 @@ async def list_all_notifications(
     async_session: DBAsyncSession,
     request_query: Annotated[NotificationsQuery, Query()],
 ):
-    """
-    Returns notifications filtered by given query.
+    """List notifications with optional category, account, type, and priority filters.
+
+    Read and logically deleted notifications are included. `result_set.total` counts all stored notifications; `count` counts matches before pagination.
+    `sort_id` is a one-based position within the filtered result, including the requested offset.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
     """
     notification_category = request_query.notification_category
     address = request_query.address
@@ -184,6 +190,7 @@ async def list_all_notifications(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# POST: /Notifications/Read
 @router.post(
     "/Read",
     summary="Mark all notifications as read",
@@ -195,8 +202,13 @@ async def read_all_notifications(
     async_session: DBAsyncSession,
     data: NotificationReadRequest,
 ):
-    """
-    Registers all notifications as read.
+    """Set the read state of all notifications for an account.
+
+    `is_read=true` marks them as read and `false` marks them as unread. Logically deleted notifications are also updated.
+    The request succeeds when the account has no notifications.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
     """
     address = to_checksum_address(data.address)
 
@@ -215,6 +227,7 @@ async def read_all_notifications(
     return json_response(SuccessResponse.default())
 
 
+# GET: /Notifications/Count
 @router.get(
     "/Count",
     summary="Get the number of unread notifications",
@@ -226,8 +239,12 @@ async def count_notifications(
     async_session: DBAsyncSession,
     request_query: Annotated[NotificationsCountQuery, Query()],
 ):
-    """
-    Returns count of notifications filtered by given query.
+    """Count unread notifications for the specified account.
+
+    Logically deleted notifications are excluded. An account without matching notifications receives `unread_counts=0`.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
     """
     # リクエストから情報を抽出
     address = to_checksum_address(request_query.address)
@@ -258,6 +275,7 @@ async def count_notifications(
     )
 
 
+# POST: /Notifications/{notification_id}
 @router.post(
     "/{notification_id}",
     summary="Update Notification",
@@ -270,8 +288,14 @@ async def update_notification(
     data: UpdateNotificationRequest,
     notification_id: Annotated[str, Path(description="Notification id")],
 ):
-    """
-    Registers given notification as read.
+    """Update a notification's read, flag, or logical-deletion state.
+
+    Only non-null fields are applied. Setting `is_deleted=true` records the current deletion time; setting it to false clears `deleted_at`.
+    The updated notification is returned, including when it is logically deleted.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the notification ID does not exist.
     """
     # Update Notification
     notification: Optional[Notification] = (
@@ -324,6 +348,7 @@ async def update_notification(
     return json_response({**SuccessResponse.default(), "data": notification.json()})
 
 
+# DELETE: /Notifications/{notification_id}
 @router.delete(
     "/{notification_id}",
     summary="Delete Notification",
@@ -335,8 +360,13 @@ async def delete_notification(
     async_session: DBAsyncSession,
     notification_id: Annotated[str, Path(description="Notification id")],
 ):
-    """
-    Deletes given notification.
+    """Permanently delete a notification.
+
+    Use the update endpoint with `is_deleted=true` when logical deletion is required.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `DataNotExistsError` (code 30): the notification ID does not exist, including after a previous permanent deletion.
     """
     # Get Notification
     _notification = (

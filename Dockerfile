@@ -1,8 +1,8 @@
-FROM ghcr.io/astral-sh/uv:0.12.8@sha256:d1cbaeadc234fe19c0d93daabcf5e98738cd93c6d1dd4918ef6aa30735feb23a AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
-FROM ubuntu:26.04@sha256:2260313b31c8c011cd2eebe728008efac1b3982be73eb71348ea2648d2c0e09b AS builder
+FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS builder
 
-ENV PYTHON_VERSION=3.14.6
+ENV PYTHON_VERSION=3.14.10
 ENV UV_COMPILE_BYTECODE=1
 ENV UV_LINK_MODE=copy
 ENV UV_PROJECT_ENVIRONMENT="/home/apl/.venv"
@@ -68,7 +68,7 @@ RUN cd /app/ibet-Wallet-API \
  && rm -f /app/ibet-Wallet-API/uv.lock \
  && rm -rf /app/ibet-Wallet-API/tests/
 
-FROM ubuntu:26.04@sha256:2260313b31c8c011cd2eebe728008efac1b3982be73eb71348ea2648d2c0e09b AS runner
+FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS runner
 
 # make application directory
 RUN mkdir -p /app
@@ -82,17 +82,16 @@ RUN userdel -r ubuntu \
  && mkdir /home/apl \
  && chown -R apl:apl /home/apl
 
-# install packages
+# Install runtime libraries only; development headers stay in the builder stage.
+# libpq5 also installs the OpenSSL runtime libraries required for TLS connections.
 RUN apt-get update -q \
   && apt-get upgrade -qy \
   && apt-get install -y --no-install-recommends \
   ca-certificates \
   curl \
-  libssl-dev \
-  libpq-dev \
+  libpq5 \
   language-pack-ja-base \
   language-pack-ja \
-  jq \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 

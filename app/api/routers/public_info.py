@@ -55,6 +55,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/PublicInfo", tags=["public_info"])
 
 
+# GET: /PublicInfo/Tokens
 @router.get(
     "/Tokens",
     summary="Information on issued tokens and associated institutions (key managers)",
@@ -68,8 +69,14 @@ async def list_all_public_tokens(
     async_session: DBAsyncSession,
     request_query: Annotated[ListAllPublicListedTokensQuery, Query()],
 ):
-    """
-    List issued tokens and associated institutions (key managers)
+    """List consortium token information and associated key managers.
+
+    Results can include tokens that are not registered for handling by this wallet service.
+    `token_template` filters by token type. `result_set.total` counts all consortium tokens and `count` counts matches before pagination.
+    Results are sorted by token address in the requested direction.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
     """
     # Base query
     stmt = select(TokenList)
@@ -183,6 +190,7 @@ async def list_all_public_tokens(
     return json_response({**SuccessResponse.default(), "data": data})
 
 
+# GET: /PublicInfo/PublicAccounts
 @router.get(
     "/PublicAccounts",
     summary="Public account information of ibet consortium members",
@@ -196,8 +204,13 @@ async def list_all_public_accounts(
     async_session: DBAsyncSession,
     request_query: Annotated[ListAllPublicAccountsQuery, Query()],
 ):
-    """
-    List public accounts of ibet consortium members
+    """List public accounts of ibet consortium members.
+
+    `key_manager` uses exact matching and `key_manager_name` uses partial matching.
+    `result_set.total` counts all public accounts and `count` counts matches before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query is invalid.
     """
     # Base query
     stmt = select(PublicAccountList)

@@ -17,7 +17,7 @@ limitations under the License.
 SPDX-License-Identifier: Apache-2.0
 """
 
-from typing import TYPE_CHECKING, Annotated, Any, Sequence, Type, Union
+from typing import TYPE_CHECKING, Annotated, Any, Sequence, Type, Union, override
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy import (
@@ -105,6 +105,19 @@ LOG = log.get_logger()
 
 
 router = APIRouter(prefix="/Position", tags=["user_position"])
+
+
+if TYPE_CHECKING:
+
+    def _position_token_address(position: PositionDataDict) -> str:
+        # Open TypedDict variants may contain extra keys; check the value as well.
+        address = (
+            position["token_address"]
+            if "token_address" in position
+            else position["token"]["token_address"]
+        )
+        assert isinstance(address, str)
+        return address
 
 
 class BasePosition:
@@ -590,6 +603,7 @@ class BasePositionShare(BasePosition):
             config.SHARE_TOKEN_ENABLED, TokenType.IbetShare, ShareToken, IDXShareToken
         )
 
+    @override
     async def _get_position(
         self,
         account_address: str,
@@ -698,6 +712,7 @@ class BasePositionStraightBond(BasePosition):
             IDXBondToken,
         )
 
+    @override
     async def _get_position(
         self,
         account_address: str,
@@ -806,6 +821,7 @@ class BasePositionMembership(BasePosition):
             IDXMembershipToken,
         )
 
+    @override
     async def get_list_from_index(
         self,
         request_query: ListAllPositionQuery,
@@ -907,6 +923,7 @@ class BasePositionCoupon(BasePosition):
             IDXCouponToken,
         )
 
+    @override
     async def get_list_from_index(
         self,
         request_query: ListAllPositionQuery,
@@ -1038,6 +1055,7 @@ class BasePositionCoupon(BasePosition):
             "positions": position_list,
         }
 
+    @override
     async def _get_position(
         self,
         account_address: str,
@@ -1195,7 +1213,7 @@ class GetPosition:
         )
 
 
-# /Position/{account_address}/Share
+# GET: /Position/{account_address}/Share
 @router.get(
     "/{account_address}/Share",
     summary="Share Token Position",
@@ -1210,8 +1228,16 @@ class GetPosition:
 async def list_all_share_positions(
     positions: PositionsResponseDict = Depends(GetPositionList(BasePositionShare)),
 ):
-    """
-    [Share]Returns a list of positions for a given account.
+    """List share token positions for an account across tokens registered with this service.
+
+    Private listings are also eligible. Positions are omitted when all balance components are zero.
+    `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+    `include_token_details=true` includes token attributes instead of only the token address.
+    `result_set.count` and `total` count matching positions before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
     """
     if TYPE_CHECKING:
         result_set = positions["result_set"]
@@ -1219,15 +1245,15 @@ async def list_all_share_positions(
         for position_data in positions["positions"]:
             assert "pending_transfer" in position_data
             assert "locked" in position_data
+            assert isinstance(position_data["pending_transfer"], int)
+            assert isinstance(position_data["locked"], int | None)
+
             balance = position_data["balance"]
             pending_transfer = position_data["pending_transfer"]
             exchange_balance = position_data["exchange_balance"]
             exchange_commitment = position_data["exchange_commitment"]
             locked = position_data["locked"]
-            if "token_address" in position_data:
-                token_address = position_data["token_address"]
-            else:
-                token_address = position_data["token"]["token_address"]
+            token_address = _position_token_address(position_data)
             type_checked_positions.append(
                 SecurityTokenPositionWithAddress(
                     balance=balance,
@@ -1255,7 +1281,7 @@ async def list_all_share_positions(
     return json_response({**SuccessResponse.default(), "data": positions})
 
 
-# /Position/{account_address}/StraightBond
+# GET: /Position/{account_address}/StraightBond
 @router.get(
     "/{account_address}/StraightBond",
     summary="StraightBond Token Position",
@@ -1272,8 +1298,16 @@ async def list_all_straight_bond_positions(
         GetPositionList(BasePositionStraightBond)
     ),
 ):
-    """
-    [StraightBond]Returns a list of positions for a given account.
+    """List straight bond token positions for an account across tokens registered with this service.
+
+    Private listings are also eligible. Positions are omitted when all balance components are zero.
+    `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+    `include_token_details=true` includes token attributes instead of only the token address.
+    `result_set.count` and `total` count matching positions before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
     """
     if TYPE_CHECKING:
         result_set = positions["result_set"]
@@ -1281,15 +1315,15 @@ async def list_all_straight_bond_positions(
         for position_data in positions["positions"]:
             assert "pending_transfer" in position_data
             assert "locked" in position_data
+            assert isinstance(position_data["pending_transfer"], int)
+            assert isinstance(position_data["locked"], int | None)
+
             balance = position_data["balance"]
             pending_transfer = position_data["pending_transfer"]
             exchange_balance = position_data["exchange_balance"]
             exchange_commitment = position_data["exchange_commitment"]
             locked = position_data["locked"]
-            if "token_address" in position_data:
-                token_address = position_data["token_address"]
-            else:
-                token_address = position_data["token"]["token_address"]
+            token_address = _position_token_address(position_data)
             type_checked_positions.append(
                 SecurityTokenPositionWithAddress(
                     balance=balance,
@@ -1319,7 +1353,7 @@ async def list_all_straight_bond_positions(
     return json_response({**SuccessResponse.default(), "data": positions})
 
 
-# /Position/{account_address}/Membership
+# GET: /Position/{account_address}/Membership
 @router.get(
     "/{account_address}/Membership",
     summary="Membership Token Position",
@@ -1332,8 +1366,16 @@ async def list_all_straight_bond_positions(
 async def list_all_membership_positions(
     positions: PositionsResponseDict = Depends(GetPositionList(BasePositionMembership)),
 ):
-    """
-    [Membership]Returns a list of positions for a given account.
+    """List membership token positions for an account across tokens registered with this service.
+
+    Private listings are also eligible. Positions are omitted when all balance components are zero.
+    `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+    `include_token_details=true` includes token attributes instead of only the token address.
+    `result_set.count` and `total` count matching positions before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): membership token support is disabled for this service.
     """
     if TYPE_CHECKING:
         result_set = positions["result_set"]
@@ -1351,11 +1393,7 @@ async def list_all_membership_positions(
                         balance=position_data["balance"],
                         exchange_balance=position_data["exchange_balance"],
                         exchange_commitment=position_data["exchange_commitment"],
-                        token_address=(
-                            position_data["token_address"]
-                            if "token_address" in position_data
-                            else position_data["token"]["token_address"]
-                        ),
+                        token_address=_position_token_address(position_data),
                     )
                     for position_data in positions["positions"]
                 ],
@@ -1364,7 +1402,7 @@ async def list_all_membership_positions(
     return json_response({**SuccessResponse.default(), "data": positions})
 
 
-# /Position/{account_address}/Coupon
+# GET: /Position/{account_address}/Coupon
 @router.get(
     "/{account_address}/Coupon",
     summary="Coupon Token Position",
@@ -1377,22 +1415,28 @@ async def list_all_membership_positions(
 async def list_all_coupon_positions(
     positions: PositionsResponseDict = Depends(GetPositionList(BasePositionCoupon)),
 ):
-    """
-    [Coupon]Returns a list of positions for a given account.
+    """List coupon token positions for an account across tokens registered with this service.
+
+    Private listings are also eligible. A coupon position is also returned when the account has used coupons or has a recorded incoming transfer, even if its current balance is zero.
+    `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+    `include_token_details=true` includes token attributes instead of only the token address.
+    `result_set.count` and `total` count matching positions before pagination.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
     """
     if TYPE_CHECKING:
         result_set = positions["result_set"]
         type_checked_positions: list[CouponPositionWithAddress] = []
         for position_data in positions["positions"]:
             assert "used" in position_data
+            assert isinstance(position_data["used"], int)
             balance = position_data["balance"]
             exchange_balance = position_data["exchange_balance"]
             exchange_commitment = position_data["exchange_commitment"]
             used = position_data["used"]
-            if "token_address" in position_data:
-                token_address = position_data["token_address"]
-            else:
-                token_address = position_data["token"]["token_address"]
+            token_address = _position_token_address(position_data)
             type_checked_positions.append(
                 CouponPositionWithAddress(
                     balance=balance,
@@ -1417,7 +1461,7 @@ async def list_all_coupon_positions(
     return json_response({**SuccessResponse.default(), "data": positions})
 
 
-# /Position/{account_address}/Share/{token_address}
+# GET: /Position/{account_address}/Share/{token_address}
 @router.get(
     "/{account_address}/Share/{token_address}",
     summary="Share Token Position By Token Address",
@@ -1434,8 +1478,15 @@ async def retrieve_share_position_by_token_address(
         GetPosition(BasePositionShare)
     ),
 ):
-    """
-    [Share]Returns a position for a given account and token.
+    """Retrieve an account's share token position with token attributes.
+
+    The token must be registered with this service; private listings are also eligible.
+    `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): share token support is disabled for this service.
+    - 404 `DataNotExistsError` (code 30): the token is unavailable for this type or the account has no retrievable position.
     """
     if TYPE_CHECKING:
         _ = GenericSuccessResponse[
@@ -1454,7 +1505,7 @@ async def retrieve_share_position_by_token_address(
     return json_response({**SuccessResponse.default(), "data": position})
 
 
-# /Position/{account_address}/StraightBond/{token_address}
+# GET: /Position/{account_address}/StraightBond/{token_address}
 @router.get(
     "/{account_address}/StraightBond/{token_address}",
     summary="StraightBond Token Position By Token Address",
@@ -1471,8 +1522,15 @@ async def retrieve_straight_bond_position_by_token_address(
         RetrieveStraightBondTokenResponse
     ] = Depends(GetPosition(BasePositionStraightBond)),
 ):
-    """
-    [StraightBond]Returns a position for a given account and token.
+    """Retrieve an account's straight bond token position with token attributes.
+
+    The token must be registered with this service; private listings are also eligible.
+    `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): straight bond token support is disabled for this service.
+    - 404 `DataNotExistsError` (code 30): the token is unavailable for this type or the account has no retrievable position.
     """
     if TYPE_CHECKING:
         _ = GenericSuccessResponse[
@@ -1491,7 +1549,7 @@ async def retrieve_straight_bond_position_by_token_address(
     return json_response({**SuccessResponse.default(), "data": position})
 
 
-# /Position/{account_address}/Membership/{token_address}
+# GET: /Position/{account_address}/Membership/{token_address}
 @router.get(
     "/{account_address}/Membership/{token_address}",
     summary="Membership Token Position By Token Address",
@@ -1506,8 +1564,15 @@ async def retrieve_membership_position_by_token_address(
         GetPosition(BasePositionMembership)
     ),
 ):
-    """
-    [Membership]Returns a position for a given account and token.
+    """Retrieve an account's membership token position with token attributes.
+
+    The token must be registered with this service; private listings are also eligible.
+    `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): membership token support is disabled for this service.
+    - 404 `DataNotExistsError` (code 30): the token is unavailable for this type or the account has no retrievable position.
     """
     if TYPE_CHECKING:
         _ = GenericSuccessResponse[MembershipPositionWithDetail](
@@ -1522,7 +1587,7 @@ async def retrieve_membership_position_by_token_address(
     return json_response({**SuccessResponse.default(), "data": position})
 
 
-# /Position/{account_address}/Coupon/{token_address}
+# GET: /Position/{account_address}/Coupon/{token_address}
 @router.get(
     "/{account_address}/Coupon/{token_address}",
     summary="Coupon Token Position By Token Address",
@@ -1535,8 +1600,15 @@ async def retrieve_membership_position_by_token_address(
 async def retrieve_coupon_position_by_token_address(
     position: CouponPositionWithDetail = Depends(GetPosition(BasePositionCoupon)),
 ):
-    """
-    [Coupon]Returns a position for a given account and token.
+    """Retrieve an account's coupon token position with token attributes.
+
+    The token must be registered with this service; private listings are also eligible.
+    `enable_index=true` returns the last synchronized balances, which may lag behind recent transactions. Omit it or set it to false to request current token and exchange balances; lock totals and recorded receipt history may still lag.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
+    - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
+    - 404 `DataNotExistsError` (code 30): the token is unavailable for this type or the account has no retrievable position.
     """
     if TYPE_CHECKING:
         _ = GenericSuccessResponse[CouponPositionWithDetail](
@@ -1552,7 +1624,7 @@ async def retrieve_coupon_position_by_token_address(
     return json_response({**SuccessResponse.default(), "data": position})
 
 
-# /Position/{account_address}/Coupon/{token_address}/Consumptions
+# GET: /Position/{account_address}/Coupon/{token_address}/Consumptions
 @router.get(
     "/{account_address}/Coupon/{token_address}/Consumptions",
     summary="List All Coupon Consumptions",
@@ -1566,8 +1638,13 @@ async def list_all_coupon_consumptions(
     account_address: Annotated[EthereumAddress, Path(description="account address")],
     token_address: Annotated[EthereumAddress, Path(description="token_address")],
 ):
-    """
-    [Coupon]Returns a list of consumption for a given account address.
+    """List coupon consumption records for an account and token.
+
+    Records are ordered by block timestamp ascending. No matching records produces an empty list.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): an address is invalid.
+    - 404 `NotSupportedError` (code 10): coupon token support is disabled for this service.
     """
     if config.COUPON_TOKEN_ENABLED is False:
         raise NotSupportedError(method="GET", url=req.url.path)
@@ -1626,7 +1703,7 @@ async def list_all_coupon_consumptions(
     return json_response({**SuccessResponse.default(), "data": res_data})
 
 
-# /Position/{account_address}
+# GET: /Position/{account_address}
 @router.get(
     "/{account_address}",
     summary="Token Position",
@@ -1639,8 +1716,15 @@ async def list_all_token_position(
     account_address: Annotated[EthereumAddress, Path(description="account address")],
     request_query: Annotated[ListAllTokenPositionQuery, Query()],
 ):
-    """
-    Returns a list of token positions.
+    """List token positions for an account across enabled token types.
+
+    `token_type_list` restricts the types; omitting it selects all enabled types.
+    Only tokens registered with this service are eligible, including private listings. Positions with a nonzero balance, pending transfer, exchange balance, exchange commitment, lock total, or coupon usage are returned.
+    Results contain token attributes and follow token registration order, oldest first.
+    `result_set.count` and `total` count matching positions before pagination. If no requested type is enabled, the response contains an empty list.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the query or account address is invalid.
     """
     offset = request_query.offset
     limit = request_query.limit
@@ -1954,7 +2038,7 @@ async def list_all_token_position(
         if token_type == TokenType.IbetMembership.value
     ]
 
-    bond_token_map = {}
+    bond_token_map: dict[str, IDXBondToken] = {}
     if len(bond_addresses) > 0:
         bond_token_map = {
             token.token_address: token
@@ -1966,7 +2050,7 @@ async def list_all_token_position(
                 )
             ).all()
         }
-    share_token_map = {}
+    share_token_map: dict[str, IDXShareToken] = {}
     if len(share_addresses) > 0:
         share_token_map = {
             token.token_address: token
@@ -1978,7 +2062,7 @@ async def list_all_token_position(
                 )
             ).all()
         }
-    coupon_token_map = {}
+    coupon_token_map: dict[str, IDXCouponToken] = {}
     if len(coupon_addresses) > 0:
         coupon_token_map = {
             token.token_address: token
@@ -1990,7 +2074,7 @@ async def list_all_token_position(
                 )
             ).all()
         }
-    membership_token_map = {}
+    membership_token_map: dict[str, IDXMembershipToken] = {}
     if len(membership_addresses) > 0:
         membership_token_map = {
             token.token_address: token
@@ -2046,7 +2130,7 @@ async def list_all_token_position(
                     "balance": balance,
                     "exchange_balance": exchange_balance,
                     "exchange_commitment": exchange_commitment,
-                    "used": int(used),
+                    "used": used,
                     "token": CouponToken.from_model(token).to_dict(),
                 }
             )

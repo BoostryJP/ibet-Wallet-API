@@ -77,9 +77,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/Companies", tags=["company_info"])
 
 
-# ------------------------------
-# 発行会社一覧参照
-# ------------------------------
+# GET: /Companies
 @router.get(
     "",
     summary="Issuer Information List",
@@ -91,8 +89,9 @@ async def list_all_companies(
     async_session: DBAsyncSession,
     request_query: Annotated[ListAllCompaniesQuery, Query()],
 ):
-    """
-    Returns a list of issuer information.
+    """List issuers of tokens registered with this service.
+
+    Only issuers with at least one eligible token are returned. Private listings are excluded unless `include_private_listing=true`.
     """
 
     # Get company list
@@ -223,9 +222,7 @@ async def list_all_companies(
     return json_response({**SuccessResponse.default(), "data": filtered_companies})
 
 
-# ------------------------------
-# 発行会社情報参照
-# ------------------------------
+# GET: /Companies/{eth_address}
 @router.get(
     "/{eth_address}",
     summary="Issuer Information",
@@ -237,8 +234,13 @@ async def retrieve_company_info(
     async_session: DBAsyncSession,
     eth_address: Annotated[EthereumAddress, Path(description="Issuer address")],
 ):
-    """
-    Returns given issuer information.
+    """Retrieve an issuer's company information and public encryption key.
+
+    `in_use_personal_info_addresses` lists the PersonalInfo contract addresses associated with the issuer's bond and share tokens, without duplicates.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the issuer address is invalid.
+    - 404 `DataNotExistsError` (code 30): no company information is available for the issuer.
     """
     # Retrieve the company information linked to the issuer.
     company = await CompanyList.get_find(to_checksum_address(eth_address))
@@ -305,9 +307,7 @@ async def retrieve_company_info(
     return json_response({**SuccessResponse.default(), "data": resp})
 
 
-# ------------------------------
-# 発行会社のトークン一覧
-# ------------------------------
+# GET: /Companies/{eth_address}/Tokens
 @router.get(
     "/{eth_address}/Tokens",
     summary="List of tokens issued by issuer",
@@ -320,8 +320,14 @@ async def list_all_company_tokens(
     eth_address: Annotated[EthereumAddress, Path(description="Issuer address")],
     request_query: Annotated[ListAllCompanyTokensQuery, Query()],
 ):
-    """
-    Returns a list of tokens issued by given issuer.
+    """List tokens issued by the specified issuer and registered with this service.
+
+    Private listings are excluded unless `include_private_listing=true`.
+    Only tokens registered in TokenList whose token type is enabled are returned, ordered by registration ID descending.
+    No matching tokens produces an empty list.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the request is invalid.
     """
     # TokenList contract
     list_contract = AsyncContract.get_contract(

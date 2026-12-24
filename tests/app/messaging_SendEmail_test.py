@@ -75,6 +75,8 @@ class TestSendEmail:
         assert mail.subject == "Test email"
         assert mail.text_content == ""
         assert mail.html_content == ""
+        assert mail.file_name is None
+        assert mail.file_content is None
 
     # Normal_1_3
     # file is attached
@@ -270,7 +272,7 @@ class TestSendEmail:
     # Invalid Parameter
     # field required
     def test_error_1(self, client: TestClient, session: Session):
-        params = {}
+        params: dict[str, str] = {}
         resp = client.post(self.api_url, json=params)
 
         # Assertion

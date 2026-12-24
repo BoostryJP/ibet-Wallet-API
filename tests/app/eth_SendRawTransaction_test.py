@@ -381,7 +381,7 @@ class TestEthSendRawTransaction:
                             )
                         }
                     ),
-                    "queued": AttributeDict({}),
+                    "queued": AttributeDict[str, AttributeDict[str, str]]({}),
                 }
             )
 
@@ -1291,6 +1291,8 @@ class TestEthSendRawTransaction:
                     "id": 1,
                     "status": 0,
                     "transaction_hash": ANY,
+                    "error_code": None,
+                    "error_msg": None,
                 }
             ]
 
@@ -1520,7 +1522,7 @@ class TestEthSendRawTransaction:
         async def mock_inspect():
             return AttributeDict(
                 {
-                    "pending": AttributeDict({}),
+                    "pending": AttributeDict[str, AttributeDict[str, str]]({}),
                     "queued": AttributeDict(
                         {
                             to_checksum_address(local_account_1.address): AttributeDict(

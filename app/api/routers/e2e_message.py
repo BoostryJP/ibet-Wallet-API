@@ -39,6 +39,7 @@ LOG = log.get_logger()
 router = APIRouter(prefix="/E2EMessage", tags=["messaging"])
 
 
+# GET: /E2EMessage/EncryptionKey/{account_address}
 @router.get(
     "/EncryptionKey/{account_address}",
     summary="Retrieve message encryption key",
@@ -51,8 +52,13 @@ async def retrieve_encryption_key(
         EthereumAddress, Path(description="Account address (message receiver)")
     ],
 ):
-    """
-    Returns encryption key for use in e2e messaging for given account address.
+    """Retrieve a recipient's public key and key type from the configured E2EMessaging contract.
+
+    Use the returned key to encrypt messages for `account_address`. This operation does not create or register a key.
+
+    Errors:
+    - 400 `InvalidParameterError` (code 88): the account address is invalid.
+    - 404 `DataNotExistsError` (code 30): the recipient has no registered public key.
     """
     # Get public key
     messaging_contract = AsyncContract.get_contract(
